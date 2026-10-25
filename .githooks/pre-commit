@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -e
+
+# Navigate to the repo root
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+cd "$REPO_ROOT"
+
+echo "Running Spotless formatting check..."
+if ! ./gradlew spotlessCheck --daemon; then
+    echo ""
+    echo "Spotless check failed due to code formatting violations."
+    echo "Run './gradlew spotlessApply' to automatically format your code, stage the changes, and try committing again."
+    echo ""
+    exit 1
+fi
