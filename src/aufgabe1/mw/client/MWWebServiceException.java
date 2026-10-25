@@ -1,18 +1,16 @@
 package mw.client;
 
-
 public class MWWebServiceException extends Exception {
-	
-	public MWWebServiceException(String message) {
-		super(message);
-	}
 
-	public MWWebServiceException(String message, Throwable cause) {
-		super(message, cause);
-	}
+  public MWWebServiceException(String message) {
+    super(message);
+  }
 
-	public MWWebServiceException(Throwable cause) {
-		super(cause);
-	}
+  public MWWebServiceException(String message, Throwable cause) {
+    super(message, cause);
+  }
 
+  public MWWebServiceException(Throwable cause) {
+    super(cause);
+  }
 }
