@@ -1,16 +1,85 @@
 package mw.client;
 
+import java.net.URI;
+import java.util.List;
+import javax.ws.rs.client.Client;
+import javax.ws.rs.client.Entity;
+import javax.ws.rs.client.WebTarget;
+import javax.ws.rs.core.GenericType;
+import javax.ws.rs.core.Response;
+import javax.ws.rs.core.UriBuilder;
+import org.glassfish.jersey.client.JerseyClientBuilder;
+import org.glassfish.jersey.client.authentication.HttpAuthenticationFeature;
+
 public class MWRegistryClient extends MWShell {
+  private static final String USERNAME;
+  private static final String PASSWORD;
+
+  static {
+    String username = System.getenv("MW_USERNAME");
+    String password = System.getenv("MW_PASSWORD");
+
+    if (username == null || password == null) {
+      throw new IllegalStateException(
+          "Unauthenticated, set MW_USERNAME and MW_PASSWORD to the values received via email");
+    }
+
+    USERNAME = username;
+    PASSWORD = password;
+  }
+
+  // ssh cip -- "cat /proj/i4mw/pub/code/misc/aufgabe1/registry.address" # -->
+  // http://i4mw.informatik.uni-erlangen.de:18080/registry
+  private final URI registry =
+      UriBuilder.fromUri("http://i4mw.informatik.uni-erlangen.de/")
+          .port(18080)
+          .path("registry")
+          .build();
+  private final Client client = JerseyClientBuilder.createClient();
+
+  public MWRegistryClient() {
+    HttpAuthenticationFeature af = HttpAuthenticationFeature.basic(USERNAME, PASSWORD);
+    this.client.register(af);
+  }
+
+  private WebTarget getTarget() {
+    return this.client.target(this.registry);
+  }
+
+  private WebTarget getTarget(String group) {
+    return this.getTarget().path(group);
+  }
+
+  private WebTarget getTarget(String group, String service) {
+    return this.getTarget(group).path(service);
+  }
+
+  private WebTarget getTarget(String group, String service, String key) {
+    return this.getTarget(group, service).path(key);
+  }
+
+  private void throwForResponseStatus(Response response) throws MWWebServiceException {
+    Response.StatusType status = response.getStatusInfo();
+    if (status.getFamily() == Response.Status.Family.SUCCESSFUL) {
+      return;
+    }
+
+    String message = String.format("%d %s", status.getStatusCode(), status.getReasonPhrase());
+    throw new MWWebServiceException(message);
+  }
 
   // ##########
   // # GROUPS #
   // ##########
 
   public String[] listGroups() throws MWWebServiceException {
-    /*
-     * TODO: Implement method
-     */
-    return null;
+    try (final Response response = this.getTarget().request().get()) {
+      this.throwForResponseStatus(response);
+
+      GenericType<List<String>> type = new GenericType<List<String>>() {};
+      List<String> entity = response.readEntity(type);
+      return entity.toArray(new String[0]);
+    }
   }
 
   // ############
@@ -18,22 +87,25 @@ public class MWRegistryClient extends MWShell {
   // ############
 
   public String[] listServices(String group) throws MWWebServiceException {
-    /*
-     * TODO: Implement method
-     */
-    return null;
+    try (final Response response = this.getTarget(group).request().get()) {
+      this.throwForResponseStatus(response);
+
+      GenericType<List<String>> type = new GenericType<List<String>>() {};
+      List<String> entity = response.readEntity(type);
+      return entity.toArray(new String[0]);
+    }
   }
 
   public void createService(String group, String service) throws MWWebServiceException {
-    /*
-     * TODO: Implement method
-     */
+    try (final Response response = this.getTarget(group, service).request().put(Entity.text(""))) {
+      this.throwForResponseStatus(response);
+    }
   }
 
   public void deleteService(String group, String service) throws MWWebServiceException {
-    /*
-     * TODO: Implement method
-     */
+    try (final Response response = this.getTarget(group, service).request().delete()) {
+      this.throwForResponseStatus(response);
+    }
   }
 
   // ###########
@@ -41,30 +113,35 @@ public class MWRegistryClient extends MWShell {
   // ###########
 
   public String[] listKeys(String group, String service) throws MWWebServiceException {
-    /*
-     * TODO: Implement method
-     */
-    return null;
+    try (final Response response = this.getTarget(group, service).request().get()) {
+      this.throwForResponseStatus(response);
+
+      GenericType<List<String>> type = new GenericType<List<String>>() {};
+      List<String> entity = response.readEntity(type);
+      return entity.toArray(new String[0]);
+    }
   }
 
   public String getValue(String group, String service, String key) throws MWWebServiceException {
-    /*
-     * TODO: Implement method
-     */
-    return null;
+    try (final Response response = this.getTarget(group, service, key).request().get()) {
+      this.throwForResponseStatus(response);
+
+      return response.readEntity(String.class);
+    }
   }
 
   public void putValue(String group, String service, String key, String value)
       throws MWWebServiceException {
-    /*
-     * TODO: Implement method
-     */
+    try (final Response response =
+        this.getTarget(group, service, key).request().put(Entity.text(value))) {
+      this.throwForResponseStatus(response);
+    }
   }
 
   public void deleteValue(String group, String service, String key) throws MWWebServiceException {
-    /*
-     * TODO: Implement method
-     */
+    try (final Response response = this.getTarget(group, service, key).request().delete()) {
+      this.throwForResponseStatus(response);
+    }
   }
 
   // ###################
