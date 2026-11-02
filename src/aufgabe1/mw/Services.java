@@ -9,6 +9,8 @@ public class Services {
   public static final String FACEBOOK_SERVICE = "facebook";
 
   public static final String ADDRESS_KEY = "address";
+  public static final String NUMBER_OF_CALLS_KEY = "number-of-calls";
+  public static final String NUMBER_OF_IDS_KEY = "number-of-ids";
 
   private Services() {}
 }

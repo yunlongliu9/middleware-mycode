@@ -16,11 +16,13 @@ import org.glassfish.jersey.client.JerseyClientBuilder;
 
 public class MWWebServiceClient extends MWShell {
 
+  private final MWRegistryClient registry;
   private final URI facebookWebService;
   private final URI pathWebService;
   private final Client client = JerseyClientBuilder.createClient();
 
-  public MWWebServiceClient(URI facebookWebService, URI pathWebService) {
+  public MWWebServiceClient(MWRegistryClient registry, URI facebookWebService, URI pathWebService) {
+    this.registry = registry;
     this.facebookWebService = facebookWebService;
     this.pathWebService = pathWebService;
   }
@@ -42,7 +44,7 @@ public class MWWebServiceClient extends MWShell {
         valueToURI(registry, Services.I4_GROUP, Services.FACEBOOK_SERVICE, Services.ADDRESS_KEY);
     URI uriPath =
         valueToURI(registry, Services.MY_GROUP, Services.PATH_SERVICE, Services.ADDRESS_KEY);
-    return new MWWebServiceClient(uriFacebook, uriPath);
+    return new MWWebServiceClient(registry, uriFacebook, uriPath);
   }
 
   private WebTarget getFacebookTarget() {
@@ -159,6 +161,39 @@ public class MWWebServiceClient extends MWShell {
         System.out.println("Number of IDs: " + path.getNumberOfIDs());
         System.out.println("Path:");
         this.printNames(path.getPath());
+        break;
+      case "bench":
+      case "b":
+        if (args.length > 1) throw new IllegalArgumentException("Usage: bench");
+        MWPath benchmark = this.getPath("1694452301", "100000859170147");
+        System.out.println("Number of calls: " + benchmark.getNumberOfCalls());
+        System.out.println("Number of IDs: " + benchmark.getNumberOfIDs());
+        System.out.println("Path:");
+        this.printNames(benchmark.getPath());
+
+        System.out.println();
+        this.registry.putValue(
+            Services.MY_GROUP,
+            Services.PATH_SERVICE,
+            Services.NUMBER_OF_IDS_KEY,
+            "" + benchmark.getNumberOfIDs());
+        System.out.printf(
+            "Registered %s/%s/%s => %d\n",
+            Services.MY_GROUP,
+            Services.PATH_SERVICE,
+            Services.NUMBER_OF_IDS_KEY,
+            benchmark.getNumberOfIDs());
+        this.registry.putValue(
+            Services.MY_GROUP,
+            Services.PATH_SERVICE,
+            Services.NUMBER_OF_CALLS_KEY,
+            "" + benchmark.getNumberOfCalls());
+        System.out.printf(
+            "Registered %s/%s/%s => %d\n",
+            Services.MY_GROUP,
+            Services.PATH_SERVICE,
+            Services.NUMBER_OF_CALLS_KEY,
+            benchmark.getNumberOfCalls());
         break;
       case "exit":
       case "quit":
