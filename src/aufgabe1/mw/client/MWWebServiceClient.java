@@ -11,35 +11,46 @@ import javax.ws.rs.client.WebTarget;
 import javax.ws.rs.core.GenericType;
 import javax.ws.rs.core.Response;
 import mw.Services;
+import mw.path.MWPath;
 import org.glassfish.jersey.client.JerseyClientBuilder;
 
 public class MWWebServiceClient extends MWShell {
 
-  private final URI webService;
+  private final URI facebookWebService;
+  private final URI pathWebService;
   private final Client client = JerseyClientBuilder.createClient();
 
-  public MWWebServiceClient(URI webService) {
-    this.webService = webService;
+  public MWWebServiceClient(URI facebookWebService, URI pathWebService) {
+    this.facebookWebService = facebookWebService;
+    this.pathWebService = pathWebService;
+  }
+
+  private static URI valueToURI(MWRegistryClient registry, String group, String service, String key)
+      throws MWWebServiceException {
+    String address = registry.getValue(group, service, key);
+    try {
+      return new URI(address);
+    } catch (URISyntaxException e) {
+      String message = String.format("Address from registry (\"%s\") is not a valid URI", address);
+      throw new MWWebServiceException(message, e);
+    }
   }
 
   public static MWWebServiceClient fromRegistry(MWRegistryClient registry)
       throws MWWebServiceException {
-    String address =
-        registry.getValue(Services.I4_GROUP, Services.FACEBOOK_SERVICE, Services.ADDRESS_KEY);
-
-    URI uri;
-    try {
-      uri = new URI(address);
-    } catch (URISyntaxException e) {
-      String message = String.format(" Address from registry (\"%s\") is not a valid URI", address);
-      throw new MWWebServiceException(message, e);
-    }
-
-    return new MWWebServiceClient(uri);
+    URI uriFacebook =
+        valueToURI(registry, Services.I4_GROUP, Services.FACEBOOK_SERVICE, Services.ADDRESS_KEY);
+    URI uriPath =
+        valueToURI(registry, Services.MY_GROUP, Services.PATH_SERVICE, Services.ADDRESS_KEY);
+    return new MWWebServiceClient(uriFacebook, uriPath);
   }
 
-  private WebTarget getTarget() {
-    return this.client.target(this.webService);
+  private WebTarget getFacebookTarget() {
+    return this.client.target(this.facebookWebService);
+  }
+
+  private WebTarget getPathTarget() {
+    return this.client.target(this.pathWebService);
   }
 
   private void throwForResponseStatus(Response response) throws MWWebServiceException {
@@ -54,7 +65,7 @@ public class MWWebServiceClient extends MWShell {
 
   public String[] search(String string) throws MWWebServiceException {
     try (final Response response =
-        this.getTarget().path("search").queryParam("string", string).request().get()) {
+        this.getFacebookTarget().path("search").queryParam("string", string).request().get()) {
       this.throwForResponseStatus(response);
 
       GenericType<List<String>> type = new GenericType<List<String>>() {};
@@ -64,19 +75,29 @@ public class MWWebServiceClient extends MWShell {
   }
 
   public String getName(String id) throws MWWebServiceException {
-    try (final Response response = this.getTarget().path("names").path(id).request().get()) {
+    try (final Response response =
+        this.getFacebookTarget().path("names").path(id).request().get()) {
       this.throwForResponseStatus(response);
       return response.readEntity(String.class);
     }
   }
 
   public String[] getFriends(String id) throws MWWebServiceException {
-    try (final Response response = this.getTarget().path("friends").path(id).request().get()) {
+    try (final Response response =
+        this.getFacebookTarget().path("friends").path(id).request().get()) {
       this.throwForResponseStatus(response);
 
       GenericType<List<String>> type = new GenericType<List<String>>() {};
       List<String> entity = response.readEntity(type);
       return entity.toArray(new String[0]);
+    }
+  }
+
+  public MWPath getPath(String startID, String endID) throws MWWebServiceException {
+    try (final Response response =
+        this.getPathTarget().path("path").path(startID).path(endID).request().get()) {
+      this.throwForResponseStatus(response);
+      return response.readEntity(MWPath.class);
     }
   }
 
@@ -115,6 +136,7 @@ public class MWWebServiceClient extends MWShell {
                 + "  help\n"
                 + "  search <string>\n"
                 + "  friends <id>\n"
+                + "  path <start-id> <end-id>\n"
                 + "  quit");
         break;
       case "search":
@@ -128,6 +150,15 @@ public class MWWebServiceClient extends MWShell {
         if (args.length < 2) throw new IllegalArgumentException("Usage: friends <id>");
         String[] friends = this.getFriends(args[1]);
         this.printNames(friends);
+        break;
+      case "path":
+      case "p":
+        if (args.length < 3) throw new IllegalArgumentException("Usage: path <start-id> <end-id>");
+        MWPath path = this.getPath(args[1], args[2]);
+        System.out.println("Number of calls: " + path.getNumberOfCalls());
+        System.out.println("Number of IDs: " + path.getNumberOfIDs());
+        System.out.println("Path:");
+        this.printNames(path.getPath());
         break;
       case "exit":
       case "quit":
