@@ -24,7 +24,8 @@ public class MWWebServiceClient extends MWShell {
 
   public static MWWebServiceClient fromRegistry(MWRegistryClient registry)
       throws MWWebServiceException {
-    String address = registry.getValue("i4", "facebook", "address");
+    String address =
+        registry.getValue(Services.I4_GROUP, Services.FACEBOOK_SERVICE, Services.ADDRESS_KEY);
 
     URI uri;
     try {

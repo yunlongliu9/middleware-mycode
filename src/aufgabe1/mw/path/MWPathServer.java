@@ -14,6 +14,7 @@ import javax.ws.rs.GET;
 import javax.ws.rs.Path;
 import javax.ws.rs.PathParam;
 import javax.ws.rs.core.Response;
+import mw.Services;
 import mw.client.MWRegistryClient;
 import mw.client.MWWebServiceClient;
 import mw.client.MWWebServiceException;
@@ -23,10 +24,6 @@ import org.glassfish.jersey.server.ResourceConfig;
 @Singleton
 @Path("path")
 public class MWPathServer {
-
-  private static final String GROUP_ID = "gruppe6";
-  private static final String SERVICE_ID = "path";
-  private static final String KEY_ID = "address";
 
   private final class CircleOfFriendship {
     private Set<String> next;
@@ -135,7 +132,8 @@ public class MWPathServer {
     }
 
     try {
-      registry.putValue(GROUP_ID, SERVICE_ID, KEY_ID, uri.toString());
+      registry.putValue(
+          Services.MY_GROUP, Services.PATH_SERVICE, Services.ADDRESS_KEY, uri.toString());
     } catch (MWWebServiceException wse) {
       System.err.println("Failed to register path service: " + wse);
       System.exit(1);
