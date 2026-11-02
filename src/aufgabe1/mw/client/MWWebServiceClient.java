@@ -10,6 +10,7 @@ import javax.ws.rs.client.Client;
 import javax.ws.rs.client.WebTarget;
 import javax.ws.rs.core.GenericType;
 import javax.ws.rs.core.Response;
+import mw.Services;
 import org.glassfish.jersey.client.JerseyClientBuilder;
 
 public class MWWebServiceClient extends MWShell {
