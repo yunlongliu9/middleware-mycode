@@ -19,6 +19,7 @@ dependencies {
     implementation("org.apache.logging.log4j:log4j-core:2.26.1")
     implementation("org.apache.logging.log4j:log4j-api:2.26.1")
     implementation("org.glassfish.jersey.bundles:jaxrs-ri:2.45")
+    implementation("org.glassfish.jersey.containers:jersey-container-grizzly2-http:2.45")
 
     implementation(fileTree("lib") { include("**/*.jar") })
 }
