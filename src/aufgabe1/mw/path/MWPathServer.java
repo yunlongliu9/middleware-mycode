@@ -154,13 +154,7 @@ public class MWPathServer {
     Map<String, Collection<String>> friendships = getter.getFriendships();
     String[] path = MWDijkstra.getShortestPath(startID, endID, friendships);
 
-    Collection<String> allIDs = new HashSet<>(friendships.keySet());
-    for (Collection<String> ids : friendships.values()) {
-      allIDs.addAll(ids);
-    }
-    int numberOfIDs = allIDs.size();
-
-    MWPath result = new MWPath(path, numberOfIDs, getter.getNumberOfCalls());
+    MWPath result = new MWPath(path, friendships.size(), getter.getNumberOfCalls());
     return Response.ok(result).build();
   }
 
