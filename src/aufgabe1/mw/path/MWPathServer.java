@@ -44,6 +44,13 @@ public class MWPathServer {
       return seen;
     }
 
+    public Set<String> getFriendsFull() {
+      Set<String> full = new HashSet<>(this.seen.size() + this.next.size());
+      full.addAll(this.seen);
+      full.addAll(this.next);
+      return full;
+    }
+
     public void expand() throws MWWebServiceException {
       Set<String> next = this.next;
       this.next = new HashSet<>();
@@ -144,12 +151,12 @@ public class MWPathServer {
     CircleOfFriendship end = new CircleOfFriendship(endID, getter);
 
     if (batched) {
-      while (Collections.disjoint(start.getFriendsInside(), end.getFriendsInside())) {
+      while (Collections.disjoint(start.getFriendsFull(), end.getFriendsFull())) {
         CircleOfFriendship.expandBatched(start, end);
       }
     } else {
       boolean expandStart = true;
-      while (Collections.disjoint(start.getFriendsInside(), end.getFriendsInside())) {
+      while (Collections.disjoint(start.getFriendsFull(), end.getFriendsFull())) {
         (expandStart ? start : end).expand();
         expandStart = !expandStart;
       }
