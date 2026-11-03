@@ -4,9 +4,12 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 import javax.ws.rs.client.Client;
+import javax.ws.rs.client.Entity;
 import javax.ws.rs.client.WebTarget;
 import javax.ws.rs.core.GenericType;
 import javax.ws.rs.core.Response;
@@ -100,6 +103,28 @@ public class MWWebServiceClient extends MWShell {
         this.getPathTarget().path("path").path(startID).path(endID).request().get()) {
       this.throwForResponseStatus(response);
       return response.readEntity(MWPath.class);
+    }
+  }
+
+  public String[] getNames(String[] ids) throws MWWebServiceException {
+    try (final Response response =
+        this.getFacebookTarget().path("names").request().post(Entity.json(ids))) {
+      this.throwForResponseStatus(response);
+
+      GenericType<List<String>> type = new GenericType<List<String>>() {};
+      List<String> entity = response.readEntity(type);
+      return entity.toArray(new String[0]);
+    }
+  }
+
+  public Map<String, HashSet<String>> getFriends(String[] ids) throws MWWebServiceException {
+    try (final Response response =
+        this.getFacebookTarget().path("friends").request().post(Entity.json(ids))) {
+      this.throwForResponseStatus(response);
+
+      GenericType<Map<String, HashSet<String>>> type =
+          new GenericType<Map<String, HashSet<String>>>() {};
+      return response.readEntity(type);
     }
   }
 
