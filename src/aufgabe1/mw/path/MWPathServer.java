@@ -11,6 +11,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import javax.inject.Singleton;
 import javax.ws.rs.GET;
 import javax.ws.rs.Path;
@@ -53,13 +54,33 @@ public class MWPathServer {
       this.next.removeAll(this.seen);
     }
 
-    public void expandBatched() throws MWWebServiceException {
-      Map<String, Collection<String>> friendships = this.getter.getFriendsBatched(this.next);
+    private void expandBatched(Map<String, Collection<String>> friendships) {
       this.seen.addAll(friendships.keySet());
 
       this.next = new HashSet<>();
       friendships.values().stream().forEach((n) -> this.next.addAll(n));
       this.next.removeAll(this.seen);
+    }
+
+    public void expandBatched() throws MWWebServiceException {
+      expandBatched(this.getter.getFriendsBatched(this.next));
+    }
+
+    public static void expandBatched(CircleOfFriendship circleA, CircleOfFriendship circleB)
+        throws MWWebServiceException {
+      Collection<String> combinedNext = new HashSet<>(circleA.next.size() + circleB.next.size());
+      combinedNext.addAll(circleA.next);
+      combinedNext.addAll(circleB.next);
+
+      assert circleA.getter == circleB.getter;
+      Map<String, Collection<String>> combinedFriendships =
+          circleA.getter.getFriendsBatched(combinedNext);
+      Map<String, Collection<String>> friendshipsA =
+          circleA.next.stream().collect(Collectors.toMap((k) -> k, combinedFriendships::get));
+      Map<String, Collection<String>> friendshipsB =
+          circleB.next.stream().collect(Collectors.toMap((k) -> k, combinedFriendships::get));
+      circleA.expandBatched(friendshipsA);
+      circleB.expandBatched(friendshipsB);
     }
   }
 
@@ -124,8 +145,7 @@ public class MWPathServer {
 
     if (batched) {
       while (Collections.disjoint(start.getFriendsInside(), end.getFriendsInside())) {
-        start.expandBatched();
-        end.expandBatched();
+        CircleOfFriendship.expandBatched(start, end);
       }
     } else {
       boolean expandStart = true;
