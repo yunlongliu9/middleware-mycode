@@ -2,17 +2,20 @@ package mw.path;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import javax.inject.Singleton;
 import javax.ws.rs.GET;
 import javax.ws.rs.Path;
 import javax.ws.rs.PathParam;
+import javax.ws.rs.QueryParam;
 import javax.ws.rs.core.Response;
 import mw.Services;
 import mw.client.MWRegistryClient;
@@ -49,6 +52,15 @@ public class MWPathServer {
       }
       this.next.removeAll(this.seen);
     }
+
+    public void expandBatched() throws MWWebServiceException {
+      Map<String, Collection<String>> friendships = this.getter.getFriendsBatched(this.next);
+      this.seen.addAll(friendships.keySet());
+
+      this.next = new HashSet<>();
+      friendships.values().stream().forEach((n) -> this.next.addAll(n));
+      this.next.removeAll(this.seen);
+    }
   }
 
   private final class CountedFriendsGetter {
@@ -72,6 +84,29 @@ public class MWPathServer {
       }
       return friends;
     }
+
+    public Map<String, Collection<String>> getFriendsBatched(Collection<String> ids)
+        throws MWWebServiceException {
+      Map<String, Collection<String>> requestedFriendships = new HashMap<>();
+      List<String> missing = new ArrayList<>();
+      for (String id : ids) {
+        Collection<String> friends = this.friendships.get(id);
+        if (friends != null) {
+          requestedFriendships.put(id, friends);
+        } else {
+          missing.add(id);
+        }
+      }
+
+      if (!missing.isEmpty()) {
+        this.numberOfCalls++;
+        Map<String, HashSet<String>> newFriendships =
+            MWPathServer.this.client.getFriends(missing.toArray(new String[0]));
+        requestedFriendships.putAll(newFriendships);
+        this.friendships.putAll(newFriendships);
+      }
+      return requestedFriendships;
+    }
   }
 
   private static final MWRegistryClient registry = new MWRegistryClient();
@@ -81,21 +116,39 @@ public class MWPathServer {
     this.client = MWWebServiceClient.fromRegistry(registry);
   }
 
-  @GET
-  @Path("{startID}/{endID}")
-  public Response getPath(@PathParam("startID") String startID, @PathParam("endID") String endID) {
+  private CountedFriendsGetter getFriendships(String startID, String endID, boolean batched)
+      throws MWWebServiceException {
     CountedFriendsGetter getter = new CountedFriendsGetter();
     CircleOfFriendship start = new CircleOfFriendship(startID, getter);
     CircleOfFriendship end = new CircleOfFriendship(endID, getter);
 
-    boolean expandStart = true;
-    while (Collections.disjoint(start.getFriendsInside(), end.getFriendsInside())) {
-      try {
-        (expandStart ? start : end).expand();
-      } catch (MWWebServiceException wse) {
-        return Response.serverError().entity(wse.getMessage()).build();
+    if (batched) {
+      while (Collections.disjoint(start.getFriendsInside(), end.getFriendsInside())) {
+        start.expandBatched();
+        end.expandBatched();
       }
-      expandStart = !expandStart;
+    } else {
+      boolean expandStart = true;
+      while (Collections.disjoint(start.getFriendsInside(), end.getFriendsInside())) {
+        (expandStart ? start : end).expand();
+        expandStart = !expandStart;
+      }
+    }
+
+    return getter;
+  }
+
+  @GET
+  @Path("{startID}/{endID}")
+  public Response getPath(
+      @PathParam("startID") String startID,
+      @PathParam("endID") String endID,
+      @QueryParam("batched") boolean batched) {
+    CountedFriendsGetter getter;
+    try {
+      getter = this.getFriendships(startID, endID, batched);
+    } catch (MWWebServiceException wse) {
+      return Response.serverError().entity(wse.getMessage()).build();
     }
 
     Map<String, Collection<String>> friendships = getter.getFriendships();
