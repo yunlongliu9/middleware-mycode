@@ -159,8 +159,11 @@ public class MWWebServiceClient extends MWShell {
 
     System.out.println(" ".repeat(idColumnWidth - 2) + "ID | Username");
     System.out.println("-".repeat(idColumnWidth) + "-+---------------");
-    for (String id : ids) {
-      System.out.println(String.format("%" + idColumnWidth + "s | %s", id, this.getName(id)));
+
+    String[] names = this.getNames(ids);
+    assert names.length == ids.length;
+    for (int i = 0; i < ids.length; i++) {
+      System.out.println(String.format("%" + idColumnWidth + "s | %s", ids[i], names[i]));
     }
   }
 
