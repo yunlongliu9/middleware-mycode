@@ -99,8 +99,19 @@ public class MWWebServiceClient extends MWShell {
   }
 
   public MWPath getPath(String startID, String endID) throws MWWebServiceException {
+    return this.getPath(startID, endID, true);
+  }
+
+  public MWPath getPath(String startID, String endID, boolean batched)
+      throws MWWebServiceException {
     try (final Response response =
-        this.getPathTarget().path("path").path(startID).path(endID).request().get()) {
+        this.getPathTarget()
+            .path("path")
+            .path(startID)
+            .path(endID)
+            .queryParam("batched", batched ? "true" : "false")
+            .request()
+            .get()) {
       this.throwForResponseStatus(response);
       return response.readEntity(MWPath.class);
     }
@@ -180,8 +191,9 @@ public class MWWebServiceClient extends MWShell {
         break;
       case "path":
       case "p":
-        if (args.length < 3) throw new IllegalArgumentException("Usage: path <start-id> <end-id>");
-        MWPath path = this.getPath(args[1], args[2]);
+        if (args.length < 3 || (args.length >= 4 && !args[3].equals("batched")))
+          throw new IllegalArgumentException("Usage: path <start-id> <end-id> [ batched ]");
+        MWPath path = this.getPath(args[1], args[2], args.length == 4);
         System.out.println("Number of calls: " + path.getNumberOfCalls());
         System.out.println("Number of IDs: " + path.getNumberOfIDs());
         System.out.println("Path:");
@@ -189,8 +201,9 @@ public class MWWebServiceClient extends MWShell {
         break;
       case "bench":
       case "b":
-        if (args.length > 1) throw new IllegalArgumentException("Usage: bench");
-        MWPath benchmark = this.getPath("1694452301", "100000859170147");
+        if (args.length < 1 || (args.length >= 2 && !args[1].equals("batched")))
+          throw new IllegalArgumentException("Usage: bench [ batched ]");
+        MWPath benchmark = this.getPath("1694452301", "100000859170147", args.length == 2);
         System.out.println("Number of calls: " + benchmark.getNumberOfCalls());
         System.out.println("Number of IDs: " + benchmark.getNumberOfIDs());
         System.out.println("Path:");
