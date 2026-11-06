@@ -1,7 +1,27 @@
+import java.util.Properties
+
 plugins {
     java
     id("com.diffplug.spotless") version "7.0.2"
 }
+
+// Load variables from .env
+val dotenv = Properties().apply {
+    val file = rootProject.file(".env")
+    if (file.isFile) {
+        file.inputStream().use { load(it) }
+    }
+}
+
+// System environment takes priority over .env.
+// Missing variables are omitted entirely.
+val envCredentials: Map<String, String> =
+    listOf("MW_USERNAME", "MW_PASSWORD").mapNotNull { name ->
+        val value = providers.environmentVariable(name).orNull
+            ?: dotenv.getProperty(name)
+
+        value?.let { name to it }
+    }.toMap()
 
 repositories {
     mavenCentral()
@@ -40,6 +60,7 @@ java {
 
 tasks.named<Test>("test") {
     useJUnitPlatform()
+    environment(envCredentials)
 }
 
 spotless {
@@ -78,5 +99,7 @@ mainClasses.forEach { (taskName, cls) ->
         classpath = sourceSets.main.get().runtimeClasspath
         mainClass = cls
         standardInput = System.`in`
+
+        environment(envCredentials)
     }
 }

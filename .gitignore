@@ -10,3 +10,5 @@ build
 
 # Supplementary material for the assignments
 /misc/
+
+.env
