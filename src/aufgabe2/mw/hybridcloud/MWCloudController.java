@@ -149,9 +149,28 @@ public class MWCloudController {
   }
 
   private void getCPUUsage(String[] args) throws MWCloudException {
-    /*
-     * TODO: Implement method (optional for 5.0 ECTS)
-     */
+    if (this.platform == null) {
+      throw new IllegalStateException("No platform selected");
+    }
+
+    if (args.length != 3) {
+      throw new IllegalArgumentException("Usage: get-cpuusage <vm> <seconds>");
+    }
+
+    MWVirtualMachine vm = this.vms.get(args[1]);
+    if (vm == null) {
+      throw new IllegalStateException("Unknown VM <vm>");
+    }
+
+    int seconds;
+    try {
+      seconds = Integer.parseInt(args[2]);
+    } catch (NumberFormatException nfe) {
+      throw new IllegalArgumentException("Invalid integer value " + args[2]);
+    }
+
+    double usage = this.platform.getCPUUsage(vm, seconds);
+    System.out.printf("CPU usage of %s in the last %d s: %.2f\n", vm.vmName, seconds, usage);
   }
 
   private void setPlatform(String[] args) {
