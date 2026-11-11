@@ -1,10 +1,19 @@
 package mw.hybridcloud;
 
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Base64;
 import java.util.List;
 import java.util.stream.Collectors;
 import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.cloudwatch.CloudWatchClient;
+import software.amazon.awssdk.services.cloudwatch.model.Datapoint;
+import software.amazon.awssdk.services.cloudwatch.model.Dimension;
+import software.amazon.awssdk.services.cloudwatch.model.GetMetricStatisticsRequest;
+import software.amazon.awssdk.services.cloudwatch.model.GetMetricStatisticsResponse;
+import software.amazon.awssdk.services.cloudwatch.model.Statistic;
 import software.amazon.awssdk.services.ec2.Ec2Client;
 import software.amazon.awssdk.services.ec2.model.DescribeInstancesRequest;
 import software.amazon.awssdk.services.ec2.model.DescribeInstancesResponse;
@@ -51,8 +60,10 @@ public class MWCloudPlatformAWS implements MWCloudPlatform {
   }
 
   private final Ec2Client ec2;
+  private final CloudWatchClient cw;
 
   public MWCloudPlatformAWS() {
+    this.cw = CloudWatchClient.builder().region(Region.EU_WEST_1).build();
     this.ec2 = Ec2Client.builder().region(Region.EU_WEST_1).build();
   }
 
@@ -287,10 +298,29 @@ public class MWCloudPlatformAWS implements MWCloudPlatform {
 
   @Override
   public Double getCPUUsage(MWVirtualMachine vm, int seconds) throws MWCloudException {
-    /*
-     *  TODO: Implement method (optional for 5.0 ECTS)
-     */
-    return null;
+    Instant endTime = Clock.systemUTC().instant().truncatedTo(ChronoUnit.MILLIS);
+    Instant startTime = endTime.minusSeconds(seconds);
+
+    Dimension dimension = Dimension.builder().name("InstanceId").value(vm.vmId).build();
+
+    GetMetricStatisticsRequest request =
+        GetMetricStatisticsRequest.builder()
+            .statistics(Statistic.AVERAGE)
+            .metricName("CPUUtilization")
+            .dimensions(dimension)
+            .namespace("AWS/EC2")
+            .period(60)
+            .startTime(startTime)
+            .endTime(endTime)
+            .build();
+    GetMetricStatisticsResponse response = cw.getMetricStatistics(request);
+
+    this.log(
+        "got data points: %s",
+        response.datapoints().stream()
+            .map((dp) -> String.format("%.2f@%s", dp.average(), dp.timestamp()))
+            .collect(Collectors.joining(", ")));
+    return response.datapoints().stream().collect(Collectors.averagingDouble(Datapoint::average));
   }
 
   public static void main(String[] args) {
