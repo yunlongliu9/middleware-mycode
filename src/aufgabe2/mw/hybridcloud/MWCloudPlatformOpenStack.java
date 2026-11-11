@@ -18,6 +18,12 @@ import org.openstack4j.model.network.Network;
 
 public class MWCloudPlatformOpenStack implements MWCloudPlatform {
 
+  public static final String FLAVOR_NAME = "SCS-1V-4";
+  public static final String SNAPSHOT_ID = "368f7ae5-8430-40a3-8f5d-208be1563e18";
+  public static final String NETWORK_NAME = "default"; // https://cc.rrze.de/project/networks/
+  // default from https://cc.rrze.de/project/security_groups/
+  public static final String SECURITY_GROUP_ID = "48f6cbac-d682-440b-a3b3-9b0c2991742d";
+
   private static final String AUTH_URL;
   private static final String APPLICATION_CREDENTIAL_ID;
   private static final String APPLICATION_CREDENTIAL_SECRET;
@@ -164,28 +170,19 @@ public class MWCloudPlatformOpenStack implements MWCloudPlatform {
   }
 
   public static void main(String[] args) {
-    final String FLAVOR_NAME = "SCS-1V-4";
-    final String FLAVOR_ID = null; // null means "figure it out"
-    final String SNAPSHOT_ID = "368f7ae5-8430-40a3-8f5d-208be1563e18";
-    final String NETWORK_NAME = "default"; // https://cc.rrze.de/project/networks/
-    final String NETWORK_ID = null; // null means "figure it out"
-
-    // default from https://cc.rrze.de/project/security_groups/
-    final String SECURITY_GROUP_ID = "48f6cbac-d682-440b-a3b3-9b0c2991742d";
-
     MWVirtualMachineConfig conf =
         new MWVirtualMachineConfig(
             "VM_NAME",
-            "IMAGE_NAME",
-            "IMAGE_ID",
-            "SNAPSHOT_NAME",
+            null, // imageName
+            null, // imageId
+            null, // snapshotName
             SNAPSHOT_ID,
             FLAVOR_NAME,
-            FLAVOR_ID,
+            null, // flavorId
             NETWORK_NAME,
-            NETWORK_ID,
+            null, // networkId
             SECURITY_GROUP_ID,
-            "KEY_NAME",
+            null, // keyName
             "USER_DATA");
 
     try {

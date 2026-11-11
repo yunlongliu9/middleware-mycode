@@ -22,6 +22,14 @@ import software.amazon.awssdk.services.ec2.model.TerminateInstancesResponse;
 
 public class MWCloudPlatformAWS implements MWCloudPlatform {
 
+  public static final String AMAZON_LINUX_IMAGE_ID =
+      "ami-0f2c5fdf507752903"; // Amazon Linux from the exercise sheet
+  public static final String SUBNET_ID =
+      "subnet-9f4e11f8"; // https://eu-west-1.console.aws.amazon.com/vpcconsole/home?region=eu-west-1#SubnetDetails:subnetId=subnet-9f4e11f8
+  public static final String SECURITY_GROUP_ID =
+      "sg-800bd0fb"; // https://eu-west-1.console.aws.amazon.com/ec2/home?region=eu-west-1#SecurityGroup:groupId=sg-800bd0fb
+  public static final String KEY_NAME = "gruppe06"; // ~/.aws/gruppe06.pem
+
   private static final String VM_NAME_KEY = "Name";
 
   private static final class InstanceStateCodes {
@@ -274,24 +282,16 @@ public class MWCloudPlatformAWS implements MWCloudPlatform {
   }
 
   public static void main(String[] args) {
-    final String AMAZON_LINUX_IMAGE_ID =
-        "ami-0f2c5fdf507752903"; // Amazon Linux from the exercise sheet
-    final String SUBNET_ID =
-        "subnet-9f4e11f8"; // https://eu-west-1.console.aws.amazon.com/vpcconsole/home?region=eu-west-1#SubnetDetails:subnetId=subnet-9f4e11f8
-    final String SECURITY_GROUP_ID =
-        "sg-800bd0fb"; // https://eu-west-1.console.aws.amazon.com/ec2/home?region=eu-west-1#SecurityGroup:groupId=sg-800bd0fb
-    final String KEY_NAME = "gruppe06"; // ~/.aws/gruppe06.pem
-
     MWVirtualMachineConfig conf =
         new MWVirtualMachineConfig(
             "VM_NAME",
-            "IMAGE_NAME",
+            null, // imageName
             AMAZON_LINUX_IMAGE_ID,
-            "SNAPSHOT_NAME",
-            "SNAPSHOT_ID",
-            "FLAVOR_NAME",
-            "FLAVOR_ID",
-            "NETWORK_NAME",
+            null, // snapshotName
+            null, // snapshotId
+            null, // flavorName
+            null, // flavorId
+            null, // networkName
             SUBNET_ID,
             SECURITY_GROUP_ID,
             KEY_NAME,
