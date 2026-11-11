@@ -88,6 +88,22 @@ public class MWCloudPlatformOpenStack implements MWCloudPlatform {
     }
   }
 
+  private void terminateServerAndWait(String id) throws MWCloudException {
+    this.client.compute().servers().delete(id);
+
+    Server server = this.client.compute().servers().get(id);
+    while (server != null && server.getStatus() != Status.DELETED) {
+      this.waitFor(Duration.ofSeconds(1));
+      server = this.client.compute().servers().get(id);
+      if (server != null) {
+        this.log("status = %s", server.getStatus());
+      }
+    }
+    if (server == null) {
+      this.log("server is null");
+    }
+  }
+
   @Override
   public MWVirtualMachine startVM(MWVirtualMachineConfig conf) throws MWCloudException {
     if (conf.vmName == null
@@ -139,19 +155,7 @@ public class MWCloudPlatformOpenStack implements MWCloudPlatform {
 
   @Override
   public void deleteVM(MWVirtualMachine vmRef) throws MWCloudException {
-    this.client.compute().servers().delete(vmRef.vmId);
-
-    Server server = this.client.compute().servers().get(vmRef.vmId);
-    while (server != null && server.getStatus() != Status.DELETED) {
-      this.waitFor(Duration.ofSeconds(1));
-      server = this.client.compute().servers().get(vmRef.vmId);
-      if (server != null) {
-        this.log("status = %s", server.getStatus());
-      }
-    }
-    if (server == null) {
-      this.log("server is null");
-    }
+    this.terminateServerAndWait(vmRef.vmId);
   }
 
   @Override
@@ -159,6 +163,13 @@ public class MWCloudPlatformOpenStack implements MWCloudPlatform {
     return this.client.compute().servers().list().stream()
         .map(this::serverToVM)
         .collect(Collectors.toList());
+  }
+
+  @Override
+  public void purgeVMs() throws MWCloudException {
+    for (Server server : this.client.compute().servers().list()) {
+      this.terminateServerAndWait(server.getId());
+    }
   }
 
   @Override

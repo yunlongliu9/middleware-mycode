@@ -136,6 +136,18 @@ public class MWCloudController {
     }
   }
 
+  private void purgeVMs(String[] args) throws MWCloudException {
+    if (this.platform == null) {
+      throw new IllegalStateException("No platform selected");
+    }
+
+    if (args.length != 1) {
+      throw new IllegalArgumentException("Usage: purge-vms");
+    }
+
+    this.platform.purgeVMs();
+  }
+
   private void getCPUUsage(String[] args) throws MWCloudException {
     /*
      * TODO: Implement method (optional for 5.0 ECTS)
@@ -238,6 +250,11 @@ public class MWCloudController {
       case "delete":
       case "del":
         deleteVM(args);
+        break;
+      case "purge-vm":
+      case "purge-vms":
+      case "purge":
+        purgeVMs(args);
         break;
       case "list-vms":
       case "list":

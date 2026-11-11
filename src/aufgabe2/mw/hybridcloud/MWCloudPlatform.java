@@ -10,5 +10,7 @@ public interface MWCloudPlatform {
 
   List<MWVirtualMachine> listVMs() throws MWCloudException;
 
+  void purgeVMs() throws MWCloudException;
+
   Double getCPUUsage(MWVirtualMachine vm, int seconds) throws MWCloudException;
 }

@@ -225,6 +225,22 @@ public class MWCloudPlatformAWS implements MWCloudPlatform {
     }
   }
 
+  private void terminateInstanceAndWait(String instanceId) throws MWCloudException {
+    InstanceStateChange instanceStateChange = this.terminateInstance(instanceId);
+    this.log("previous state = %s", this.stateToString(instanceStateChange.previousState()));
+    this.log("current state = %s", this.stateToString(instanceStateChange.currentState()));
+    InstanceState instanceState = instanceStateChange.currentState();
+    while (instanceState.code() == InstanceStateCodes.RUNNING
+        || instanceState.code() == InstanceStateCodes.SHUTTING_DOWN) {
+      this.waitFor(Duration.ofSeconds(10));
+      instanceState = this.describeInstance(instanceId).state();
+      this.log("updated state = %s", this.stateToString(instanceState));
+    }
+    if (instanceState.code() != InstanceStateCodes.TERMINATED) {
+      throw new MWCloudException("failed to delete VM, state " + instanceState.name());
+    }
+  }
+
   @Override
   public MWVirtualMachine startVM(MWVirtualMachineConfig conf) throws MWCloudException {
     if (conf.vmName == null
@@ -254,24 +270,19 @@ public class MWCloudPlatformAWS implements MWCloudPlatform {
 
   @Override
   public void deleteVM(MWVirtualMachine vmRef) throws MWCloudException {
-    InstanceStateChange instanceStateChange = this.terminateInstance(vmRef.vmId);
-    this.log("previous state = %s", this.stateToString(instanceStateChange.previousState()));
-    this.log("current state = %s", this.stateToString(instanceStateChange.currentState()));
-    InstanceState instanceState = instanceStateChange.currentState();
-    while (instanceState.code() == InstanceStateCodes.RUNNING
-        || instanceState.code() == InstanceStateCodes.SHUTTING_DOWN) {
-      this.waitFor(Duration.ofSeconds(10));
-      instanceState = this.describeInstance(vmRef.vmId).state();
-      this.log("updated state = %s", this.stateToString(instanceState));
-    }
-    if (instanceState.code() != InstanceStateCodes.TERMINATED) {
-      throw new MWCloudException("failed to delete VM, state " + instanceState.name());
-    }
+    this.terminateInstanceAndWait(vmRef.vmId);
   }
 
   @Override
   public List<MWVirtualMachine> listVMs() throws MWCloudException {
     return this.listAllInstances().stream().map(this::instanceToVM).collect(Collectors.toList());
+  }
+
+  @Override
+  public void purgeVMs() throws MWCloudException {
+    for (Instance instance : this.listAllInstances()) {
+      this.terminateInstanceAndWait(instance.instanceId());
+    }
   }
 
   @Override
