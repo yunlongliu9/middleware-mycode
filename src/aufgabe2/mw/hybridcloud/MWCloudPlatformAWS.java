@@ -22,6 +22,7 @@ import software.amazon.awssdk.services.ec2.model.TerminateInstancesResponse;
 
 public class MWCloudPlatformAWS implements MWCloudPlatform {
 
+  public static final String FLAVOR_NAME = "t2.nano"; // instance type from the exercise sheet
   public static final String AMAZON_LINUX_IMAGE_ID =
       "ami-0f2c5fdf507752903"; // Amazon Linux from the exercise sheet
   public static final String SUBNET_ID =
@@ -121,7 +122,7 @@ public class MWCloudPlatformAWS implements MWCloudPlatform {
         RunInstancesRequest.builder()
             .imageId(conf.imageId) // Amazon Linux Image from the exercise sheet
             .tagSpecifications(spec)
-            .instanceType("t2.nano")
+            .instanceType(conf.flavorName)
             .minCount(1)
             .maxCount(1)
             .keyName(conf.keyName)

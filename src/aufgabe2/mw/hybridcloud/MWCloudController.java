@@ -26,14 +26,15 @@ public class MWCloudController {
     }
     boolean isAWS = (this.platform == this.aws);
 
-    String message = "Usage: start-vm <vm> <user-data> <security-group>";
+    String message = "Usage: start-vm <vm> <user-data> <security-group> <flavor-name>";
     if (isAWS) {
-      if (args.length != 7) {
+      if (args.length != 8) {
         message += " <network-id> <key-name> <image-id>\n";
         message +=
             String.format(
-                "Example: start-vm VM_NAME USER_DATA %s %s %s %s",
+                "Example: start-vm VM_NAME USER_DATA %s %s %s %s %s",
                 MWCloudPlatformAWS.SECURITY_GROUP_ID,
+                MWCloudPlatformAWS.FLAVOR_NAME,
                 MWCloudPlatformAWS.SUBNET_ID,
                 MWCloudPlatformAWS.KEY_NAME,
                 MWCloudPlatformAWS.AMAZON_LINUX_IMAGE_ID);
@@ -41,14 +42,14 @@ public class MWCloudController {
       }
     } else {
       if (args.length != 7) {
-        message += " <network-name> <snapshot-id> <flavor-name>\n";
+        message += " <network-name> <snapshot-id>\n";
         message +=
             String.format(
                 "Example: start-vm VM_NAME USER_DATA %s %s %s %s",
                 MWCloudPlatformOpenStack.SECURITY_GROUP_ID,
+                MWCloudPlatformOpenStack.FLAVOR_NAME,
                 MWCloudPlatformOpenStack.NETWORK_NAME,
-                MWCloudPlatformOpenStack.SNAPSHOT_ID,
-                MWCloudPlatformOpenStack.FLAVOR_NAME);
+                MWCloudPlatformOpenStack.SNAPSHOT_ID);
         throw new IllegalArgumentException(message);
       }
     }
@@ -58,7 +59,7 @@ public class MWCloudController {
     String imageId = null;
     String snapshotName = null;
     String snapshotId = null;
-    String flavorName = null;
+    String flavorName = args[4];
     String flavorId = null;
     String networkName = null;
     String networkId = null;
@@ -67,13 +68,12 @@ public class MWCloudController {
     String userData = args[2];
 
     if (isAWS) {
-      networkId = args[4];
-      keyName = args[5];
-      imageId = args[6];
+      networkId = args[5];
+      keyName = args[6];
+      imageId = args[7];
     } else {
-      networkName = args[4];
-      snapshotId = args[5];
-      flavorName = args[6];
+      networkName = args[5];
+      snapshotId = args[6];
     }
 
     return new MWVirtualMachineConfig(
