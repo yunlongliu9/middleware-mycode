@@ -3,35 +3,137 @@ package mw.hybridcloud;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.util.HashMap;
+import java.util.Map;
 
 public class MWCloudController {
 
   private MWCloudPlatform platform = null;
   private MWCloudPlatform aws = null;
   private MWCloudPlatform osc = null;
+  private Map<String, MWVirtualMachine> vms;
 
-  public MWCloudController() {
-    /*
-     * TODO: Implement constructor (e.g., initialize aws and osc)
-     */
+  public MWCloudController() throws MWCloudException {
+    this.aws = new MWCloudPlatformAWS();
+    this.osc = new MWCloudPlatformOpenStack();
+
+    this.vms = new HashMap<>();
+  }
+
+  private MWVirtualMachineConfig parseVMConfig(String[] args) {
+    if (this.platform != this.aws && this.platform != this.osc) {
+      throw new IllegalStateException("Unknown platform " + this.platform);
+    }
+    boolean isAWS = (this.platform == this.aws);
+
+    String message = "Usage: start-vm <vm> <user-data> <security-group>";
+    if (isAWS) {
+      if (args.length != 7) {
+        message += " <network-id> <key-name> <image-id>\n";
+        message +=
+            String.format(
+                "Example: start-vm VM_NAME USER_DATA %s %s %s %s",
+                MWCloudPlatformAWS.SECURITY_GROUP_ID,
+                MWCloudPlatformAWS.SUBNET_ID,
+                MWCloudPlatformAWS.KEY_NAME,
+                MWCloudPlatformAWS.AMAZON_LINUX_IMAGE_ID);
+        throw new IllegalArgumentException(message);
+      }
+    } else {
+      if (args.length != 7) {
+        message += " <network-name> <snapshot-id> <flavor-name>\n";
+        message +=
+            String.format(
+                "Example: start-vm VM_NAME USER_DATA %s %s %s %s",
+                MWCloudPlatformOpenStack.SECURITY_GROUP_ID,
+                MWCloudPlatformOpenStack.NETWORK_NAME,
+                MWCloudPlatformOpenStack.SNAPSHOT_ID,
+                MWCloudPlatformOpenStack.FLAVOR_NAME);
+        throw new IllegalArgumentException(message);
+      }
+    }
+
+    String vmName = args[1];
+    String imageName = null;
+    String imageId = null;
+    String snapshotName = null;
+    String snapshotId = null;
+    String flavorName = null;
+    String flavorId = null;
+    String networkName = null;
+    String networkId = null;
+    String securityGroup = args[3];
+    String keyName = null;
+    String userData = args[2];
+
+    if (isAWS) {
+      networkId = args[4];
+      keyName = args[5];
+      imageId = args[6];
+    } else {
+      networkName = args[4];
+      snapshotId = args[5];
+      flavorName = args[6];
+    }
+
+    return new MWVirtualMachineConfig(
+        vmName,
+        imageName,
+        imageId,
+        snapshotName,
+        snapshotId,
+        flavorName,
+        flavorId,
+        networkName,
+        networkId,
+        securityGroup,
+        keyName,
+        userData);
   }
 
   private void startVM(String[] args) throws MWCloudException {
-    /*
-     * TODO: Implement method
-     */
+    if (this.platform == null) {
+      throw new IllegalStateException("No platform selected");
+    }
+
+    MWVirtualMachineConfig conf = this.parseVMConfig(args);
+    if (this.vms.containsKey(conf.vmName)) {
+      throw new IllegalStateException("A VM with name \"" + conf.vmName + "\" exists already");
+    }
+
+    MWVirtualMachine vm = this.platform.startVM(conf);
+    this.vms.put(conf.vmName, vm);
   }
 
   private void deleteVM(String[] args) throws MWCloudException {
-    /*
-     * TODO: Implement method
-     */
+    if (this.platform == null) {
+      throw new IllegalStateException("No platform selected");
+    }
+
+    if (args.length != 2) {
+      throw new IllegalArgumentException("Usage: delete-vm <vm>");
+    }
+
+    MWVirtualMachine vm = this.vms.remove(args[1]);
+    if (vm == null) {
+      throw new IllegalStateException("Unknown VM <vm>");
+    }
+
+    this.platform.deleteVM(vm);
   }
 
   private void listVMs(String[] args) throws MWCloudException {
-    /*
-     * TODO: Implement method
-     */
+    if (this.platform == null) {
+      throw new IllegalStateException("No platform selected");
+    }
+
+    if (args.length != 1) {
+      throw new IllegalArgumentException("Usage: list-vms");
+    }
+
+    for (MWVirtualMachine vm : this.platform.listVMs()) {
+      System.out.println(vm);
+    }
   }
 
   private void getCPUUsage(String[] args) throws MWCloudException {
@@ -93,8 +195,8 @@ public class MWCloudController {
       try {
         boolean loop = processCommand(args);
         if (!loop) break;
-      } catch (IllegalArgumentException iae) {
-        System.err.println(iae.getMessage());
+      } catch (IllegalStateException | IllegalArgumentException e) {
+        System.err.println(e.getMessage());
       } catch (MWCloudException ce) {
         System.err.println("Cloud-platform error: " + ce.getMessage());
         ce.printStackTrace();
@@ -162,7 +264,14 @@ public class MWCloudController {
   }
 
   public static void main(String[] args) {
-    MWCloudController cloudController = new MWCloudController();
+    MWCloudController cloudController;
+    try {
+      cloudController = new MWCloudController();
+    } catch (MWCloudException ce) {
+      System.err.println("failed to initialize cloud controller: " + ce);
+      System.exit(1);
+      return;
+    }
     cloudController.shell();
   }
 }
