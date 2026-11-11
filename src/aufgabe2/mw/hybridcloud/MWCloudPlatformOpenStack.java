@@ -84,6 +84,17 @@ public class MWCloudPlatformOpenStack implements MWCloudPlatform {
 
   @Override
   public MWVirtualMachine startVM(MWVirtualMachineConfig conf) throws MWCloudException {
+    if (conf.vmName == null
+        || conf.securityGroup == null
+        || conf.userData == null
+        || conf.snapshotId == null
+        || conf.networkName == null
+        || conf.flavorName == null) {
+      throw new IllegalArgumentException(
+          "OpenStack VMs need config fields: vmName, securityGroup, userData, snapshotId, networkName or networkId, flavorName or flavorId; got config "
+              + conf);
+    }
+
     BlockDeviceMappingCreate bdmc =
         Builders.blockDeviceMapping()
             .uuid(conf.snapshotId)

@@ -218,6 +218,17 @@ public class MWCloudPlatformAWS implements MWCloudPlatform {
 
   @Override
   public MWVirtualMachine startVM(MWVirtualMachineConfig conf) throws MWCloudException {
+    if (conf.vmName == null
+        || conf.securityGroup == null
+        || conf.userData == null
+        || conf.keyName == null
+        || conf.imageId == null
+        || conf.networkId == null) {
+      throw new IllegalArgumentException(
+          "AWS VMs need config fields: vmName, securityGroup, userData, keyName, networkId, imageId; got config "
+              + conf);
+    }
+
     Instance instance = this.runInstance(conf);
     this.log("state = %s", this.stateToString(instance.state()));
     while (instance.state().code() == InstanceStateCodes.PENDING) {
