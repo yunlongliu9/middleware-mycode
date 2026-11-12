@@ -12,3 +12,4 @@ build
 /misc/
 
 .env
+tweets.dump
