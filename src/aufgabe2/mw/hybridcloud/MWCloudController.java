@@ -146,6 +146,7 @@ public class MWCloudController {
     }
 
     this.platform.purgeVMs();
+    this.vms.clear();
   }
 
   private void getCPUUsage(String[] args) throws MWCloudException {
