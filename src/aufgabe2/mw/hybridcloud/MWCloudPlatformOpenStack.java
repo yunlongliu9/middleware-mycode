@@ -1,12 +1,22 @@
 package mw.hybridcloud;
 
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.net.URL;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
+import javax.ws.rs.client.Client;
+import javax.ws.rs.client.WebTarget;
+import javax.ws.rs.core.Response;
+import org.glassfish.jersey.client.JerseyClientBuilder;
 import org.openstack4j.api.Builders;
 import org.openstack4j.api.OSClient.OSClientV3;
+import org.openstack4j.api.types.Facing;
 import org.openstack4j.model.compute.BDMDestType;
 import org.openstack4j.model.compute.BDMSourceType;
 import org.openstack4j.model.compute.BlockDeviceMappingCreate;
@@ -14,6 +24,8 @@ import org.openstack4j.model.compute.Flavor;
 import org.openstack4j.model.compute.Server;
 import org.openstack4j.model.compute.Server.Status;
 import org.openstack4j.model.compute.ServerCreate;
+import org.openstack4j.model.identity.v3.Endpoint;
+import org.openstack4j.model.identity.v3.Service;
 import org.openstack4j.model.network.Network;
 
 public class MWCloudPlatformOpenStack implements MWCloudPlatform {
@@ -44,11 +56,47 @@ public class MWCloudPlatformOpenStack implements MWCloudPlatform {
   }
 
   private final OSClientV3 client;
+  private final Client webClient;
 
   public MWCloudPlatformOpenStack() throws MWCloudException {
     this.client =
         MWOpenStackAuth.authenticate(
             AUTH_URL, APPLICATION_CREDENTIAL_ID, APPLICATION_CREDENTIAL_SECRET);
+    this.webClient = JerseyClientBuilder.createClient();
+  }
+
+  private String getAuthToken() {
+    return this.client.getToken().getId();
+  }
+
+  private URL getMetricsURL() throws MWCloudException {
+    Optional<? extends Service> maybeService =
+        this.client.identity().tokens().getServiceCatalog(this.getAuthToken()).stream()
+            .filter((s) -> s.getType().equals("metric"))
+            .findFirst();
+    if (maybeService.isEmpty()) {
+      throw new MWCloudException("found no service with type=\"metric\" in catalog");
+    }
+    Service service = maybeService.get();
+
+    Optional<? extends Endpoint> maybeEndpoint =
+        service.getEndpoints().stream().filter((e) -> e.getIface() == Facing.PUBLIC).findFirst();
+    if (maybeEndpoint.isEmpty()) {
+      throw new MWCloudException(
+          "found no endpoint with iface=PUBLIC in service " + service.getName());
+    }
+    Endpoint endpoint = maybeEndpoint.get();
+    return endpoint.getUrl();
+  }
+
+  private WebTarget getMetricsTarget() throws MWCloudException {
+    URI uri;
+    try {
+      uri = this.getMetricsURL().toURI();
+    } catch (URISyntaxException usi) {
+      throw new MWCloudException("Invalid URI syntax", usi);
+    }
+    return this.webClient.target(uri);
   }
 
   private MWVirtualMachine serverToVM(Server server) {
@@ -174,10 +222,54 @@ public class MWCloudPlatformOpenStack implements MWCloudPlatform {
 
   @Override
   public Double getCPUUsage(MWVirtualMachine vm, int seconds) throws MWCloudException {
-    /*
-     *  TODO: Implement method (optional for 5.0 ECTS)
-     */
-    return null;
+    MWGnocchiInstanceResource instanceResource;
+    try (Response response =
+        this.getMetricsTarget()
+            .path("v1/resource/instance")
+            .path(vm.vmId)
+            .request()
+            .header("X-Auth-Token", this.getAuthToken())
+            .get()) {
+      instanceResource = response.readEntity(MWGnocchiInstanceResource.class);
+    }
+    Map<String, String> metrics = instanceResource.getMetrics();
+    String cpuUsageMetricId = metrics.get("cpu");
+    if (cpuUsageMetricId == null) {
+      throw new MWCloudException(
+          "No metric \"cpu\" found, available are "
+              + metrics.keySet().stream().collect(Collectors.joining(", ")));
+    }
+
+    String[][] measurements;
+    try (Response response =
+        this.getMetricsTarget()
+            .path("v1/metric")
+            .path(cpuUsageMetricId)
+            .path("measures")
+            .queryParam("start", String.format("-%dseconds", seconds))
+            .queryParam("granularity", 300)
+            .queryParam("aggregation", "rate:mean")
+            .request()
+            .header("X-Auth-Token", this.getAuthToken())
+            .get()) {
+      measurements = response.readEntity(String[][].class);
+    }
+
+    // 1e-9 to get nanoseconds from seconds (m[1] is in seconds, m[2] in nanoseconds)
+    Map<String, Double> loadAtTime =
+        Arrays.stream(measurements)
+            .collect(
+                Collectors.toMap(
+                    (m) -> m[0],
+                    (m) -> Double.parseDouble(m[2]) / Double.parseDouble(m[1]) * 1e-9));
+
+    this.log(
+        "got data points: %s",
+        loadAtTime.entrySet().stream()
+            .map((e) -> String.format("%.2f@%s", e.getValue(), e.getKey()))
+            .collect(Collectors.joining(", ")));
+
+    return loadAtTime.values().stream().collect(Collectors.averagingDouble((m) -> m));
   }
 
   public static void main(String[] args) {
