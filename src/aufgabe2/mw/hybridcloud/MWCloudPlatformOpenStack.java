@@ -9,6 +9,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 import javax.ws.rs.client.Client;
 import javax.ws.rs.client.WebTarget;
@@ -17,6 +18,7 @@ import org.glassfish.jersey.client.JerseyClientBuilder;
 import org.openstack4j.api.Builders;
 import org.openstack4j.api.OSClient.OSClientV3;
 import org.openstack4j.api.types.Facing;
+import org.openstack4j.model.compute.Address;
 import org.openstack4j.model.compute.BDMDestType;
 import org.openstack4j.model.compute.BDMSourceType;
 import org.openstack4j.model.compute.BlockDeviceMappingCreate;
@@ -26,7 +28,10 @@ import org.openstack4j.model.compute.Server.Status;
 import org.openstack4j.model.compute.ServerCreate;
 import org.openstack4j.model.identity.v3.Endpoint;
 import org.openstack4j.model.identity.v3.Service;
+import org.openstack4j.model.network.NetFloatingIP;
 import org.openstack4j.model.network.Network;
+import org.openstack4j.model.network.Port;
+import org.openstack4j.model.network.options.PortListOptions;
 
 public class MWCloudPlatformOpenStack implements MWCloudPlatform {
 
@@ -99,9 +104,25 @@ public class MWCloudPlatformOpenStack implements MWCloudPlatform {
     return this.webClient.target(uri);
   }
 
+  private String getFloatingIpOf(Server server) {
+    List<? extends Address> vmAddresses = server.getAddresses().getAddresses("default");
+    if (vmAddresses == null) {
+      return null;
+    }
+    for (Address address : vmAddresses) {
+      if (address.getType().equals("floating") && address.getVersion() == 4) {
+        return address.getAddr();
+      }
+    }
+    return null;
+  }
+
   private MWVirtualMachine serverToVM(Server server) {
-    MWVirtualMachine vm =
-        new MWVirtualMachine(server.getId(), server.getName(), server.getAccessIPv6());
+    String floatingIp = this.getFloatingIpOf(server);
+    if (floatingIp == null) {
+      this.log("failed to find public ip, %s has no floating IPv4 address", server.getId());
+    }
+    MWVirtualMachine vm = new MWVirtualMachine(server.getId(), server.getName(), floatingIp);
     vm.lastState = server.getStatus().toString();
     return vm;
   }
@@ -124,6 +145,25 @@ public class MWCloudPlatformOpenStack implements MWCloudPlatform {
     throw new MWCloudException("no flavor found with name \"" + flavorName + "\"");
   }
 
+  private NetFloatingIP getFloatingIp() throws MWCloudException {
+    List<? extends NetFloatingIP> floatingIps = this.client.networking().floatingip().list();
+    if (floatingIps.isEmpty()) {
+      throw new MWCloudException("No floating IPs available");
+    }
+
+    Optional<? extends NetFloatingIP> maybeFloatingIp =
+        this.client.networking().floatingip().list().stream()
+            .filter((fip) -> fip.getPortId() == null)
+            .findFirst();
+    if (maybeFloatingIp.isEmpty()) {
+      throw new MWCloudException(
+          "All " + floatingIps.size() + " floating IPs are already bound to a port");
+    }
+    NetFloatingIP floatingIp = maybeFloatingIp.get();
+
+    return floatingIp;
+  }
+
   private void log(String format, Object... args) {
     System.err.printf("[OSC] " + format + "\n", args);
   }
@@ -137,6 +177,14 @@ public class MWCloudPlatformOpenStack implements MWCloudPlatform {
   }
 
   private void terminateServerAndWait(String id) throws MWCloudException {
+    Set<String> ports =
+        this.client.networking().port().list(PortListOptions.create().deviceId(id)).stream()
+            .map((p) -> p.getId())
+            .collect(Collectors.toSet());
+    this.client.networking().floatingip().list().stream()
+        .filter((fip) -> fip.getPortId() != null && ports.contains(fip.getPortId()))
+        .forEach((fip) -> this.client.networking().floatingip().disassociateFromPort(fip.getId()));
+
     this.client.compute().servers().delete(id);
 
     Server server = this.client.compute().servers().get(id);
@@ -198,6 +246,32 @@ public class MWCloudPlatformOpenStack implements MWCloudPlatform {
     if (server.getStatus() != Status.ACTIVE) {
       throw new MWCloudException("failed to activate server, status = " + server.getStatus());
     }
+
+    NetFloatingIP floatingIp = this.getFloatingIp();
+    this.log("got floating ip %s", floatingIp.getFloatingIpAddress());
+    Port port =
+        this.client
+            .networking()
+            .port()
+            .list(PortListOptions.create().deviceId(server.getId()))
+            .get(0);
+    this.log("got port %s in state %s", port.getId(), port.getState());
+    NetFloatingIP assocatedIp =
+        this.client.networking().floatingip().associateToPort(floatingIp.getId(), port.getId());
+    this.log(
+        "associated %s to port %s", assocatedIp.getFloatingIpAddress(), assocatedIp.getPortId());
+
+    String ipOfServer;
+    do {
+      ipOfServer = this.getFloatingIpOf(server);
+      assocatedIp = this.client.networking().floatingip().get(assocatedIp.getId());
+      this.log(
+          "ip association status: %s, %svisible as default address",
+          assocatedIp.getStatus(), ipOfServer == null ? "not " : "");
+      this.waitFor(Duration.ofSeconds(1));
+    } while (!assocatedIp.getStatus().equals("ACTIVE") || ipOfServer == null);
+    assert assocatedIp.getFloatingIpAddress() == ipOfServer;
+
     return this.serverToVM(server);
   }
 
