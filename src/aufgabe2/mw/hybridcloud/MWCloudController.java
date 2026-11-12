@@ -9,6 +9,11 @@ import java.util.Map;
 
 public class MWCloudController {
 
+  private static final String BUCKET_NAME = "gruppe06-bucket";
+  private static final String JAR_NAME = "MWTweetService.jar";
+  private static final String CLASS_NAME = "mw.hybridcloud.MWTweetService";
+  private static final int PORT = 8080;
+
   private MWCloudPlatform platform = null;
   private MWCloudPlatform aws = null;
   private MWCloudPlatform osc = null;
@@ -112,12 +117,7 @@ public class MWCloudController {
     return vmByName != null ? vmByName : vmById;
   }
 
-  private void startVM(String[] args) throws MWCloudException {
-    if (this.platform == null) {
-      throw new IllegalStateException("No platform selected");
-    }
-
-    MWVirtualMachineConfig conf = this.parseVMConfig(args);
+  private MWVirtualMachine startVM(MWVirtualMachineConfig conf) throws MWCloudException {
     if (this.vmsByName.containsKey(conf.vmName)) {
       throw new IllegalStateException("A VM with name \"" + conf.vmName + "\" exists already");
     }
@@ -133,6 +133,16 @@ public class MWCloudController {
 
     this.vmsByName.put(vm.vmName, vm);
     this.vmsById.put(vm.vmId, vm);
+    return vm;
+  }
+
+  private void startVM(String[] args) throws MWCloudException {
+    if (this.platform == null) {
+      throw new IllegalStateException("No platform selected");
+    }
+
+    MWVirtualMachineConfig conf = this.parseVMConfig(args);
+    this.startVM(conf);
   }
 
   private void deleteVM(String[] args) throws MWCloudException {
@@ -185,6 +195,63 @@ public class MWCloudController {
     this.platform.purgeVMs();
     this.vmsByName.clear();
     this.vmsById.clear();
+  }
+
+  private void startTweetService(String[] args) throws MWCloudException {
+    if (this.platform == null) {
+      throw new IllegalStateException("No platform selected");
+    }
+
+    if (args.length != 2) {
+      throw new IllegalArgumentException("Usage: start-tweetservice <vm>");
+    }
+
+    String vmName = args[1];
+    String imageName = null;
+    String imageId = null;
+    String snapshotName = null;
+    String snapshotId = null;
+    String flavorName = null;
+    String flavorId = null;
+    String networkName = null;
+    String networkId = null;
+    String securityGroup = null;
+    String keyName = null;
+    String userData =
+        String.format(
+            "group=%s;jar=%s;class=%s;parameters=http://0.0.0.0:%d/tweetservice",
+            BUCKET_NAME, JAR_NAME, CLASS_NAME, PORT);
+
+    if (this.platform == this.aws) {
+      flavorName = MWCloudPlatformAWS.FLAVOR_NAME;
+      securityGroup = MWCloudPlatformAWS.SECURITY_GROUP_ID;
+
+      networkId = MWCloudPlatformAWS.SUBNET_ID;
+      keyName = MWCloudPlatformAWS.KEY_NAME;
+      imageId = MWCloudPlatformAWS.AMAZON_LINUX_IMAGE_ID;
+    } else {
+      flavorName = MWCloudPlatformOpenStack.FLAVOR_NAME;
+      securityGroup = MWCloudPlatformOpenStack.SECURITY_GROUP_ID;
+
+      networkName = MWCloudPlatformOpenStack.NETWORK_NAME;
+      snapshotId = MWCloudPlatformOpenStack.SNAPSHOT_ID;
+    }
+
+    MWVirtualMachineConfig conf =
+        new MWVirtualMachineConfig(
+            vmName,
+            imageName,
+            imageId,
+            snapshotName,
+            snapshotId,
+            flavorName,
+            flavorId,
+            networkName,
+            networkId,
+            securityGroup,
+            keyName,
+            userData);
+    startVM(conf);
   }
 
   private void getCPUUsage(String[] args) throws MWCloudException {
@@ -338,6 +405,10 @@ public class MWCloudController {
       case "get-cpuusage":
       case "gc":
         getCPUUsage(args);
+        break;
+      case "start-tweetservice":
+      case "start-ts":
+        startTweetService(args);
         break;
       case "exit":
       case "quit":
