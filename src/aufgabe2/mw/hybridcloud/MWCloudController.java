@@ -174,7 +174,7 @@ public class MWCloudController {
     System.out.printf("CPU usage of %s in the last %d s: %.2f\n", vm.vmName, seconds, usage);
   }
 
-  private void setPlatform(String[] args) {
+  private void setPlatform(String[] args) throws MWCloudException {
     if (args.length < 2)
       throw new IllegalArgumentException(
           "Usage: set-platform <platform (i.e., AWS|(OPENSTACK|OSC)>");
@@ -191,6 +191,14 @@ public class MWCloudController {
         break;
       default:
         throw new IllegalArgumentException("Invalid cloud platform (must be AWS or OSC)");
+    }
+
+    this.vms.clear();
+    for (MWVirtualMachine vm : this.platform.listVMs()) {
+      if (this.vms.containsKey(vm.vmName)) {
+        System.out.printf("Found multiple VMs with name \"%s\"\n", vm.vmName);
+      }
+      this.vms.put(vm.vmName, vm);
     }
 
     if (platform != null)
