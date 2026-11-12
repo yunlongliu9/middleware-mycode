@@ -4,6 +4,7 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 public class MWCloudController {
@@ -11,13 +12,15 @@ public class MWCloudController {
   private MWCloudPlatform platform = null;
   private MWCloudPlatform aws = null;
   private MWCloudPlatform osc = null;
-  private Map<String, MWVirtualMachine> vms;
+  private Map<String, MWVirtualMachine> vmsByName;
+  private Map<String, MWVirtualMachine> vmsById;
 
   public MWCloudController() throws MWCloudException {
     this.aws = new MWCloudPlatformAWS();
     this.osc = new MWCloudPlatformOpenStack();
 
-    this.vms = new HashMap<>();
+    this.vmsByName = new HashMap<>();
+    this.vmsById = new HashMap<>();
   }
 
   private MWVirtualMachineConfig parseVMConfig(String[] args) {
@@ -91,18 +94,45 @@ public class MWCloudController {
         userData);
   }
 
+  private MWVirtualMachine getVM(String nameOrId) {
+    MWVirtualMachine vmByName = this.vmsByName.get(nameOrId);
+    MWVirtualMachine vmById = this.vmsById.get(nameOrId);
+    if (vmByName == null && vmById == null) {
+      return null;
+    }
+    if (vmByName != null && vmById != null) {
+      throw new IllegalStateException(
+          "Found two VMs with name/id \""
+              + nameOrId
+              + "\"\nBy name: "
+              + vmByName
+              + "\nBy ID: "
+              + vmsById);
+    }
+    return vmByName != null ? vmByName : vmById;
+  }
+
   private void startVM(String[] args) throws MWCloudException {
     if (this.platform == null) {
       throw new IllegalStateException("No platform selected");
     }
 
     MWVirtualMachineConfig conf = this.parseVMConfig(args);
-    if (this.vms.containsKey(conf.vmName)) {
+    if (this.vmsByName.containsKey(conf.vmName)) {
       throw new IllegalStateException("A VM with name \"" + conf.vmName + "\" exists already");
+    }
+    if (this.vmsById.containsKey(conf.vmName)) {
+      throw new IllegalStateException("A VM with id \"" + conf.vmName + "\" exists already");
     }
 
     MWVirtualMachine vm = this.platform.startVM(conf);
-    this.vms.put(conf.vmName, vm);
+    if (this.vmsById.containsKey(vm.vmId)) {
+      throw new IllegalStateException(
+          "The id \"" + vm.vmId + "\" of the started VM exists already");
+    }
+
+    this.vmsByName.put(vm.vmName, vm);
+    this.vmsById.put(vm.vmId, vm);
   }
 
   private void deleteVM(String[] args) throws MWCloudException {
@@ -114,12 +144,14 @@ public class MWCloudController {
       throw new IllegalArgumentException("Usage: delete-vm <vm>");
     }
 
-    MWVirtualMachine vm = this.vms.remove(args[1]);
+    MWVirtualMachine vm = this.getVM(args[1]);
     if (vm == null) {
       throw new IllegalStateException("Unknown VM <vm>");
     }
 
     this.platform.deleteVM(vm);
+    this.vmsByName.remove(vm.vmName);
+    this.vmsById.remove(vm.vmId);
   }
 
   private void listVMs(String[] args) throws MWCloudException {
@@ -131,8 +163,13 @@ public class MWCloudController {
       throw new IllegalArgumentException("Usage: list-vms");
     }
 
-    for (MWVirtualMachine vm : this.platform.listVMs()) {
+    List<MWVirtualMachine> vms = this.platform.listVMs();
+    assert vms.size() == this.vmsByName.size();
+    assert vms.size() == this.vmsById.size();
+    for (MWVirtualMachine vm : vms) {
       System.out.println(vm);
+      assert this.vmsByName.containsKey(vm.vmName);
+      assert this.vmsById.containsKey(vm.vmId);
     }
   }
 
@@ -146,7 +183,8 @@ public class MWCloudController {
     }
 
     this.platform.purgeVMs();
-    this.vms.clear();
+    this.vmsByName.clear();
+    this.vmsById.clear();
   }
 
   private void getCPUUsage(String[] args) throws MWCloudException {
@@ -158,7 +196,7 @@ public class MWCloudController {
       throw new IllegalArgumentException("Usage: get-cpuusage <vm> <seconds>");
     }
 
-    MWVirtualMachine vm = this.vms.get(args[1]);
+    MWVirtualMachine vm = this.getVM(args[1]);
     if (vm == null) {
       throw new IllegalStateException("Unknown VM <vm>");
     }
@@ -193,12 +231,17 @@ public class MWCloudController {
         throw new IllegalArgumentException("Invalid cloud platform (must be AWS or OSC)");
     }
 
-    this.vms.clear();
+    this.vmsByName.clear();
+    this.vmsById.clear();
     for (MWVirtualMachine vm : this.platform.listVMs()) {
-      if (this.vms.containsKey(vm.vmName)) {
+      if (this.vmsByName.containsKey(vm.vmName)) {
         System.out.printf("Found multiple VMs with name \"%s\"\n", vm.vmName);
       }
-      this.vms.put(vm.vmName, vm);
+      if (this.vmsById.containsKey(vm.vmId)) {
+        System.out.printf("Found multiple VMs with id \"%s\"\n", vm.vmId);
+      }
+      this.vmsByName.put(vm.vmName, vm);
+      this.vmsById.put(vm.vmId, vm);
     }
 
     if (platform != null)
