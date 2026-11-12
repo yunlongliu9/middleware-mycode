@@ -13,3 +13,4 @@ build
 
 .env
 tweets.dump
+MWTweetService.jar
