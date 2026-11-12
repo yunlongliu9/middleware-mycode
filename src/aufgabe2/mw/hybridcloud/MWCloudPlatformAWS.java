@@ -33,7 +33,7 @@ public class MWCloudPlatformAWS implements MWCloudPlatform {
 
   public static final String FLAVOR_NAME = "t2.nano"; // instance type from the exercise sheet
   public static final String AMAZON_LINUX_IMAGE_ID =
-      "ami-0f2c5fdf507752903"; // Amazon Linux from the exercise sheet
+      "ami-0b557e58176d44c61"; // Amazon Linux prepared for TweetService
   public static final String SUBNET_ID =
       "subnet-9f4e11f8"; // https://eu-west-1.console.aws.amazon.com/vpcconsole/home?region=eu-west-1#SubnetDetails:subnetId=subnet-9f4e11f8
   public static final String SECURITY_GROUP_ID =

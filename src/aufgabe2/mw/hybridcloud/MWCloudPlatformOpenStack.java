@@ -36,7 +36,8 @@ import org.openstack4j.model.network.options.PortListOptions;
 public class MWCloudPlatformOpenStack implements MWCloudPlatform {
 
   public static final String FLAVOR_NAME = "SCS-1V-4";
-  public static final String SNAPSHOT_ID = "368f7ae5-8430-40a3-8f5d-208be1563e18";
+  public static final String SNAPSHOT_ID =
+      "f3433fea-0a62-4d18-961b-393a86e9202b"; // the volume snapshot prepared in task 2.3.2
   public static final String NETWORK_NAME = "default"; // https://cc.rrze.de/project/networks/
   // default from https://cc.rrze.de/project/security_groups/
   public static final String SECURITY_GROUP_ID = "48f6cbac-d682-440b-a3b3-9b0c2991742d";
