@@ -17,9 +17,8 @@ public class MWTweetServiceRegistry {
     return Collections.unmodifiableMap(this.registrations);
   }
 
-  public String register(MWVirtualMachine vm) throws MWCloudException {
+  public void register(MWVirtualMachine vm, String url) throws MWCloudException {
     String key = Services.MULTI_ADDRESS_PREFIX + vm.vmId;
-    String url = MWTweetServiceConfig.url(vm.address);
 
     try {
       this.registry.putValue(Services.MY_GROUP, Services.TWEET_SERVICE, key, url);
@@ -28,7 +27,6 @@ public class MWTweetServiceRegistry {
     }
 
     this.registrations.put(vm, url);
-    return url;
   }
 
   public String unregister(MWVirtualMachine vm) throws MWCloudException {
