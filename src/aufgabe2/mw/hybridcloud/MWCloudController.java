@@ -204,15 +204,12 @@ public class MWCloudController {
   }
 
   private void purgeVMs(String[] args) throws MWCloudException, MWWebServiceException {
-    if (this.platform == null) {
-      throw new IllegalStateException("No platform selected");
-    }
-
     if (args.length != 1) {
       throw new IllegalArgumentException("Usage: purge-vms");
     }
 
-    this.platform.purgeVMs();
+    this.aws.purgeVMs();
+    this.osc.purgeVMs();
     this.unregisterAllTweetServiceVMs();
     this.vmsByName.clear();
     this.vmsById.clear();
@@ -353,14 +350,18 @@ public class MWCloudController {
         throw new IllegalArgumentException("Invalid cloud platform (must be AWS or OSC)");
     }
 
-    this.vmsByName.clear();
-    this.vmsById.clear();
     for (MWVirtualMachine vm : this.platform.listVMs()) {
-      if (this.vmsByName.containsKey(vm.vmName)) {
-        System.out.printf("Found multiple VMs with name \"%s\"\n", vm.vmName);
+      MWVirtualMachine byName = this.vmsByName.get(vm.vmName);
+      if (byName != null && byName != vm) {
+        System.out.printf(
+            "Found multiple VMs with name \"%s\" (ids %s and %s)\n",
+            vm.vmName, vm.vmId, byName.vmId);
       }
-      if (this.vmsById.containsKey(vm.vmId)) {
-        System.out.printf("Found multiple VMs with id \"%s\"\n", vm.vmId);
+      MWVirtualMachine byId = this.vmsById.get(vm.vmId);
+      if (byId != null && byId != vm) {
+        System.out.printf(
+            "Found multiple VMs with id \"%s\" (names %s and %s)\n",
+            vm.vmId, vm.vmName, byId.vmName);
       }
       this.vmsByName.put(vm.vmName, vm);
       this.vmsById.put(vm.vmId, vm);
