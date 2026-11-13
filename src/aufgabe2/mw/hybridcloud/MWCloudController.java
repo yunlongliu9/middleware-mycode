@@ -172,7 +172,7 @@ public class MWCloudController {
 
     MWVirtualMachine vm = this.getVM(args[1]);
     if (vm == null) {
-      throw new IllegalStateException("Unknown VM <vm>");
+      throw new IllegalStateException("Unknown VM");
     }
 
     this.platform.deleteVM(vm);
@@ -317,7 +317,7 @@ public class MWCloudController {
 
     MWVirtualMachine vm = this.getVM(args[1]);
     if (vm == null) {
-      throw new IllegalStateException("Unknown VM <vm>");
+      throw new IllegalStateException("Unknown VM");
     }
 
     int seconds;
