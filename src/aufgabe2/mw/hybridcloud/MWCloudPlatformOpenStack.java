@@ -264,6 +264,7 @@ public class MWCloudPlatformOpenStack implements MWCloudPlatform {
 
     String ipOfServer;
     do {
+      server = this.client.compute().servers().get(server.getId());
       ipOfServer = this.getFloatingIpOf(server);
       assocatedIp = this.client.networking().floatingip().get(assocatedIp.getId());
       this.log(
