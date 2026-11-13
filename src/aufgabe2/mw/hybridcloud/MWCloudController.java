@@ -10,13 +10,9 @@ import java.util.Map;
 import mw.Services;
 import mw.client.MWRegistryClient;
 import mw.client.MWWebServiceException;
+import mw.hybridcloud.MWTweetServiceConfig.Platform;
 
 public class MWCloudController {
-
-  private static final String BUCKET_NAME = "gruppe06-bucket";
-  private static final String JAR_NAME = "MWTweetService.jar";
-  private static final String CLASS_NAME = "mw.hybridcloud.MWTweetService";
-  private static final int PORT = 8080;
 
   private MWCloudPlatform platform = null;
   private MWCloudPlatform aws = null;
@@ -36,83 +32,38 @@ public class MWCloudController {
     this.vmsById = new HashMap<>();
   }
 
-  private String url(String host) {
-    return String.format("http://%s:%d/tweetservice", host, PORT);
-  }
-
-  private String url() {
-    return this.url("0.0.0.0");
-  }
-
   private MWVirtualMachineConfig parseVMConfig(String[] args) {
     if (this.platform != this.aws && this.platform != this.osc) {
       throw new IllegalStateException("Unknown platform " + this.platform);
     }
-    boolean isAWS = (this.platform == this.aws);
+
+    MWVirtualMachineConfig config = new MWVirtualMachineConfig();
+    config.vmName = args[1];
+    config.userData = args[2];
+    config.securityGroup = args[3];
+    config.flavorName = args[4];
 
     String message = "Usage: start-vm <vm> <user-data> <security-group> <flavor-name>";
-    if (isAWS) {
+    if (this.platform == this.aws) {
       if (args.length != 8) {
         message += " <network-id> <key-name> <image-id>\n";
-        message +=
-            String.format(
-                "Example: start-vm VM_NAME USER_DATA %s %s %s %s %s",
-                MWCloudPlatformAWS.SECURITY_GROUP_ID,
-                MWCloudPlatformAWS.FLAVOR_NAME,
-                MWCloudPlatformAWS.SUBNET_ID,
-                MWCloudPlatformAWS.KEY_NAME,
-                MWCloudPlatformAWS.AMAZON_LINUX_IMAGE_ID);
         throw new IllegalArgumentException(message);
       }
+
+      config.networkId = args[5];
+      config.keyName = args[6];
+      config.imageId = args[7];
     } else {
       if (args.length != 7) {
         message += " <network-name> <snapshot-id>\n";
-        message +=
-            String.format(
-                "Example: start-vm VM_NAME USER_DATA %s %s %s %s",
-                MWCloudPlatformOpenStack.SECURITY_GROUP_ID,
-                MWCloudPlatformOpenStack.FLAVOR_NAME,
-                MWCloudPlatformOpenStack.NETWORK_NAME,
-                MWCloudPlatformOpenStack.SNAPSHOT_ID);
         throw new IllegalArgumentException(message);
       }
+
+      config.networkName = args[5];
+      config.snapshotId = args[6];
     }
 
-    String vmName = args[1];
-    String imageName = null;
-    String imageId = null;
-    String snapshotName = null;
-    String snapshotId = null;
-    String flavorName = args[4];
-    String flavorId = null;
-    String networkName = null;
-    String networkId = null;
-    String securityGroup = args[3];
-    String keyName = null;
-    String userData = args[2];
-
-    if (isAWS) {
-      networkId = args[5];
-      keyName = args[6];
-      imageId = args[7];
-    } else {
-      networkName = args[5];
-      snapshotId = args[6];
-    }
-
-    return new MWVirtualMachineConfig(
-        vmName,
-        imageName,
-        imageId,
-        snapshotName,
-        snapshotId,
-        flavorName,
-        flavorId,
-        networkName,
-        networkId,
-        securityGroup,
-        keyName,
-        userData);
+    return config;
   }
 
   private MWVirtualMachine getVM(String nameOrId) {
@@ -224,51 +175,9 @@ public class MWCloudController {
       throw new IllegalArgumentException("Usage: start-tweetservice <vm>");
     }
 
-    String vmName = args[1];
-    String imageName = null;
-    String imageId = null;
-    String snapshotName = null;
-    String snapshotId = null;
-    String flavorName = null;
-    String flavorId = null;
-    String networkName = null;
-    String networkId = null;
-    String securityGroup = null;
-    String keyName = null;
-    String userData =
-        String.format(
-            "group=%s;jar=%s;class=%s;parameters=%s",
-            BUCKET_NAME, JAR_NAME, CLASS_NAME, this.url());
-
-    if (this.platform == this.aws) {
-      flavorName = MWCloudPlatformAWS.FLAVOR_NAME;
-      securityGroup = MWCloudPlatformAWS.SECURITY_GROUP_ID;
-
-      networkId = MWCloudPlatformAWS.SUBNET_ID;
-      keyName = MWCloudPlatformAWS.KEY_NAME;
-      imageId = MWCloudPlatformAWS.AMAZON_LINUX_IMAGE_ID;
-    } else {
-      flavorName = MWCloudPlatformOpenStack.FLAVOR_NAME;
-      securityGroup = MWCloudPlatformOpenStack.SECURITY_GROUP_ID;
-
-      networkName = MWCloudPlatformOpenStack.NETWORK_NAME;
-      snapshotId = MWCloudPlatformOpenStack.SNAPSHOT_ID;
-    }
-
     MWVirtualMachineConfig conf =
-        new MWVirtualMachineConfig(
-            vmName,
-            imageName,
-            imageId,
-            snapshotName,
-            snapshotId,
-            flavorName,
-            flavorId,
-            networkName,
-            networkId,
-            securityGroup,
-            keyName,
-            userData);
+        MWTweetServiceConfig.forPlatform(
+            this.platform == this.aws ? Platform.AWS : Platform.OSC, args[1]);
     MWVirtualMachine vm = startVM(conf);
     String url = this.registerTweetServiceVM(vm);
     System.out.printf("registered tweet service %s running at %s\n", vm.vmName, url);
@@ -277,7 +186,7 @@ public class MWCloudController {
   private String registerTweetServiceVM(MWVirtualMachine vm)
       throws MWCloudException, MWWebServiceException {
     String key = Services.MULTI_ADDRESS_PREFIX + vm.vmId;
-    String url = this.url(vm.address);
+    String url = MWTweetServiceConfig.url(vm.address);
     this.registry.putValue(Services.MY_GROUP, Services.TWEET_SERVICE, key, url);
     return url;
   }

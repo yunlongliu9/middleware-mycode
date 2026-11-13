@@ -22,6 +22,21 @@ public class MWVirtualMachineConfig {
 
   public String userData;
 
+  public MWVirtualMachineConfig() {
+    this.vmName = null;
+    this.imageName = null;
+    this.imageId = null;
+    this.snapshotName = null;
+    this.snapshotId = null;
+    this.flavorName = null;
+    this.flavorId = null;
+    this.networkName = null;
+    this.networkId = null;
+    this.securityGroup = null;
+    this.keyName = null;
+    this.userData = null;
+  }
+
   public MWVirtualMachineConfig(
       String vmName,
       String imageName,

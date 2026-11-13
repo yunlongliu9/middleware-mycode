@@ -35,13 +35,6 @@ import org.openstack4j.model.network.options.PortListOptions;
 
 public class MWCloudPlatformOpenStack implements MWCloudPlatform {
 
-  public static final String FLAVOR_NAME = "SCS-1V-4";
-  public static final String SNAPSHOT_ID =
-      "f3433fea-0a62-4d18-961b-393a86e9202b"; // the volume snapshot prepared in task 2.3.2
-  public static final String NETWORK_NAME = "default"; // https://cc.rrze.de/project/networks/
-  // default from https://cc.rrze.de/project/security_groups/
-  public static final String SECURITY_GROUP_ID = "48f6cbac-d682-440b-a3b3-9b0c2991742d";
-
   private static final String AUTH_URL;
   private static final String APPLICATION_CREDENTIAL_ID;
   private static final String APPLICATION_CREDENTIAL_SECRET;
@@ -355,12 +348,12 @@ public class MWCloudPlatformOpenStack implements MWCloudPlatform {
             null, // imageName
             null, // imageId
             null, // snapshotName
-            SNAPSHOT_ID,
-            FLAVOR_NAME,
+            "f3433fea-0a62-4d18-961b-393a86e9202b", // snapshotId
+            "SCS-1V-4", // flavorName
             null, // flavorId
-            NETWORK_NAME,
+            "default", // networkName
             null, // networkId
-            SECURITY_GROUP_ID,
+            "48f6cbac-d682-440b-a3b3-9b0c2991742d", // securityGroup
             null, // keyName
             "USER_DATA");
 

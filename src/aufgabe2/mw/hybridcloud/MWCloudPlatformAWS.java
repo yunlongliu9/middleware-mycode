@@ -31,15 +31,6 @@ import software.amazon.awssdk.services.ec2.model.TerminateInstancesResponse;
 
 public class MWCloudPlatformAWS implements MWCloudPlatform {
 
-  public static final String FLAVOR_NAME = "t2.nano"; // instance type from the exercise sheet
-  public static final String AMAZON_LINUX_IMAGE_ID =
-      "ami-0b557e58176d44c61"; // Amazon Linux prepared for TweetService
-  public static final String SUBNET_ID =
-      "subnet-9f4e11f8"; // https://eu-west-1.console.aws.amazon.com/vpcconsole/home?region=eu-west-1#SubnetDetails:subnetId=subnet-9f4e11f8
-  public static final String SECURITY_GROUP_ID =
-      "sg-800bd0fb"; // https://eu-west-1.console.aws.amazon.com/ec2/home?region=eu-west-1#SecurityGroup:groupId=sg-800bd0fb
-  public static final String KEY_NAME = "gruppe06"; // ~/.aws/gruppe06.pem
-
   private static final String VM_NAME_KEY = "Name";
 
   private static final class InstanceStateCodes {
@@ -328,15 +319,15 @@ public class MWCloudPlatformAWS implements MWCloudPlatform {
         new MWVirtualMachineConfig(
             "VM_NAME",
             null, // imageName
-            AMAZON_LINUX_IMAGE_ID,
+            "ami-0b557e58176d44c61", // imageId
             null, // snapshotName
             null, // snapshotId
-            null, // flavorName
+            "t2.nano", // flavorName
             null, // flavorId
             null, // networkName
-            SUBNET_ID,
-            SECURITY_GROUP_ID,
-            KEY_NAME,
+            "subnet-9f4e11f8", // networkId
+            "sg-800bd0fb", // securityGroup
+            "gruppe06", // keyName
             "USER_DATA");
 
     MWCloudPlatformAWS platform = new MWCloudPlatformAWS();
