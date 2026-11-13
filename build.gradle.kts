@@ -110,3 +110,12 @@ mainClasses.forEach { (taskName, cls) ->
         environment(envCredentials)
     }
 }
+
+// Prints the runtime classpath, for running a main class with plain `java -cp`
+tasks.register("printRuntimeClasspath") {
+    group = "help"
+    description = "Compiles the sources and prints the runtime classpath"
+    dependsOn("classes")
+    val runtimeClasspath = sourceSets.main.get().runtimeClasspath
+    doLast { println(runtimeClasspath.asPath) }
+}
