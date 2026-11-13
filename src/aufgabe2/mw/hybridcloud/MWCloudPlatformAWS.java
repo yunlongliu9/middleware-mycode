@@ -314,7 +314,9 @@ public class MWCloudPlatformAWS implements MWCloudPlatform {
         response.datapoints().stream()
             .map((dp) -> String.format("%.2f@%s", dp.average(), dp.timestamp()))
             .collect(Collectors.joining(", ")));
-    return response.datapoints().stream().collect(Collectors.averagingDouble(Datapoint::average));
+    // AWS reports usage in percent, so divide by 100 to normalize to [0, 1]
+    return response.datapoints().stream().collect(Collectors.averagingDouble(Datapoint::average))
+        / 100;
   }
 
   public static void main(String[] args) {
