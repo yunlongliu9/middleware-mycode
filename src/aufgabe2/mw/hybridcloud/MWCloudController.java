@@ -3,9 +3,13 @@ package mw.hybridcloud;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import mw.Services;
+import mw.client.MWRegistryClient;
+import mw.client.MWWebServiceException;
 
 public class MWCloudController {
 
@@ -20,12 +24,24 @@ public class MWCloudController {
   private Map<String, MWVirtualMachine> vmsByName;
   private Map<String, MWVirtualMachine> vmsById;
 
+  private MWRegistryClient registry;
+
   public MWCloudController() throws MWCloudException {
     this.aws = new MWCloudPlatformAWS();
     this.osc = new MWCloudPlatformOpenStack();
 
+    this.registry = new MWRegistryClient();
+
     this.vmsByName = new HashMap<>();
     this.vmsById = new HashMap<>();
+  }
+
+  private String url(String host) {
+    return String.format("http://%s:%d/tweetservice", host, PORT);
+  }
+
+  private String url() {
+    return this.url("0.0.0.0");
   }
 
   private MWVirtualMachineConfig parseVMConfig(String[] args) {
@@ -160,6 +176,10 @@ public class MWCloudController {
     }
 
     this.platform.deleteVM(vm);
+    String url = this.unregisterTweetServiceVM(vm);
+    if (url != null) {
+      System.out.printf("unregistered tweet service %s running at %s\n", vm.vmName, url);
+    }
     this.vmsByName.remove(vm.vmName);
     this.vmsById.remove(vm.vmId);
   }
@@ -193,6 +213,7 @@ public class MWCloudController {
     }
 
     this.platform.purgeVMs();
+    this.unregisterAllTweetServiceVMs();
     this.vmsByName.clear();
     this.vmsById.clear();
   }
@@ -219,8 +240,8 @@ public class MWCloudController {
     String keyName = null;
     String userData =
         String.format(
-            "group=%s;jar=%s;class=%s;parameters=http://0.0.0.0:%d/tweetservice",
-            BUCKET_NAME, JAR_NAME, CLASS_NAME, PORT);
+            "group=%s;jar=%s;class=%s;parameters=%s",
+            BUCKET_NAME, JAR_NAME, CLASS_NAME, this.url());
 
     if (this.platform == this.aws) {
       flavorName = MWCloudPlatformAWS.FLAVOR_NAME;
@@ -251,7 +272,90 @@ public class MWCloudController {
             securityGroup,
             keyName,
             userData);
-    startVM(conf);
+    MWVirtualMachine vm = startVM(conf);
+    String url = this.registerTweetServiceVM(vm);
+    System.out.printf("registered tweet service %s running at %s\n", vm.vmName, url);
+  }
+
+  private String registerTweetServiceVM(MWVirtualMachine vm) throws MWCloudException {
+    String key = Services.MULTI_ADDRESS_PREFIX + vm.vmId;
+    String url = this.url(vm.address);
+    try {
+      this.registry.putValue(Services.MY_GROUP, Services.TWEET_SERVICE, key, url);
+      return url;
+    } catch (MWWebServiceException mwse) {
+      throw new MWCloudException(
+          String.format(
+              "failed to put registry key %s.%s.%s",
+              Services.MY_GROUP, Services.TWEET_SERVICE, key),
+          mwse);
+    }
+  }
+
+  private String unregisterTweetServiceVM(MWVirtualMachine vm) throws MWCloudException {
+    String key = Services.MULTI_ADDRESS_PREFIX + vm.vmId;
+    String[] keys;
+    try {
+      keys = this.registry.listKeys(Services.MY_GROUP, Services.TWEET_SERVICE);
+    } catch (MWWebServiceException mwse) {
+      throw new MWCloudException(
+          String.format(
+              "failed to list registry keys %s.%s", Services.MY_GROUP, Services.TWEET_SERVICE),
+          mwse);
+    }
+    if (!Arrays.asList(keys).contains(key)) {
+      return null;
+    }
+
+    String url;
+    try {
+      url = this.registry.getValue(Services.MY_GROUP, Services.TWEET_SERVICE, key);
+    } catch (MWWebServiceException mwse) {
+      throw new MWCloudException(
+          String.format(
+              "failed to delete registry key %s.%s.%s",
+              Services.MY_GROUP, Services.TWEET_SERVICE, key),
+          mwse);
+    }
+
+    try {
+      this.registry.deleteValue(Services.MY_GROUP, Services.TWEET_SERVICE, key);
+    } catch (MWWebServiceException mwse) {
+      throw new MWCloudException(
+          String.format(
+              "failed to delete registry key %s.%s.%s",
+              Services.MY_GROUP, Services.TWEET_SERVICE, key),
+          mwse);
+    }
+    return url;
+  }
+
+  private void unregisterAllTweetServiceVMs() throws MWCloudException {
+    String[] keys;
+    try {
+      keys = this.registry.listKeys(Services.MY_GROUP, Services.TWEET_SERVICE);
+    } catch (MWWebServiceException mwse) {
+      throw new MWCloudException(
+          String.format(
+              "failed to list registry keys %s.%s", Services.MY_GROUP, Services.TWEET_SERVICE),
+          mwse);
+    }
+
+    for (String key : keys) {
+      if (!key.startsWith(Services.MULTI_ADDRESS_PREFIX)) {
+        continue;
+      }
+
+      try {
+        this.registry.deleteValue(Services.MY_GROUP, Services.TWEET_SERVICE, key);
+      } catch (MWWebServiceException mwse) {
+        throw new MWCloudException(
+            String.format(
+                "failed to delete registry key %s.%s.%s",
+                Services.MY_GROUP, Services.TWEET_SERVICE, key),
+            mwse);
+      }
+    }
   }
 
   private void getCPUUsage(String[] args) throws MWCloudException {
