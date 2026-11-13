@@ -3,13 +3,9 @@ package mw.hybridcloud;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import mw.Services;
-import mw.client.MWRegistryClient;
-import mw.client.MWWebServiceException;
 import mw.hybridcloud.MWTweetServiceConfig.Platform;
 
 public class MWCloudController {
@@ -20,13 +16,13 @@ public class MWCloudController {
   private Map<String, MWVirtualMachine> vmsByName;
   private Map<String, MWVirtualMachine> vmsById;
 
-  private MWRegistryClient registry;
+  private MWTweetServiceRegistry registry;
 
   public MWCloudController() throws MWCloudException {
     this.aws = new MWCloudPlatformAWS();
     this.osc = new MWCloudPlatformOpenStack();
 
-    this.registry = new MWRegistryClient();
+    this.registry = new MWTweetServiceRegistry();
 
     this.vmsByName = new HashMap<>();
     this.vmsById = new HashMap<>();
@@ -112,7 +108,7 @@ public class MWCloudController {
     this.startVM(conf);
   }
 
-  private void deleteVM(String[] args) throws MWCloudException, MWWebServiceException {
+  private void deleteVM(String[] args) throws MWCloudException {
     if (this.platform == null) {
       throw new IllegalStateException("No platform selected");
     }
@@ -127,7 +123,7 @@ public class MWCloudController {
     }
 
     this.platform.deleteVM(vm);
-    String url = this.unregisterTweetServiceVM(vm);
+    String url = this.registry.unregister(vm);
     if (url != null) {
       System.out.printf("unregistered tweet service %s running at %s\n", vm.vmName, url);
     }
@@ -154,19 +150,19 @@ public class MWCloudController {
     }
   }
 
-  private void purgeVMs(String[] args) throws MWCloudException, MWWebServiceException {
+  private void purgeVMs(String[] args) throws MWCloudException {
     if (args.length != 1) {
       throw new IllegalArgumentException("Usage: purge-vms");
     }
 
     this.aws.purgeVMs();
     this.osc.purgeVMs();
-    this.unregisterAllTweetServiceVMs();
+    this.registry.unregisterAll();
     this.vmsByName.clear();
     this.vmsById.clear();
   }
 
-  private void startTweetService(String[] args) throws MWCloudException, MWWebServiceException {
+  private void startTweetService(String[] args) throws MWCloudException {
     if (this.platform == null) {
       throw new IllegalStateException("No platform selected");
     }
@@ -179,43 +175,11 @@ public class MWCloudController {
         MWTweetServiceConfig.forPlatform(
             this.platform == this.aws ? Platform.AWS : Platform.OSC, args[1]);
     MWVirtualMachine vm = startVM(conf);
-    String url = this.registerTweetServiceVM(vm);
+    String url = this.registry.register(vm);
     System.out.printf("registered tweet service %s running at %s\n", vm.vmName, url);
   }
 
-  private String registerTweetServiceVM(MWVirtualMachine vm)
-      throws MWCloudException, MWWebServiceException {
-    String key = Services.MULTI_ADDRESS_PREFIX + vm.vmId;
-    String url = MWTweetServiceConfig.url(vm.address);
-    this.registry.putValue(Services.MY_GROUP, Services.TWEET_SERVICE, key, url);
-    return url;
-  }
-
-  private String unregisterTweetServiceVM(MWVirtualMachine vm)
-      throws MWCloudException, MWWebServiceException {
-    String key = Services.MULTI_ADDRESS_PREFIX + vm.vmId;
-    String[] keys = this.registry.listKeys(Services.MY_GROUP, Services.TWEET_SERVICE);
-    if (!Arrays.asList(keys).contains(key)) {
-      return null;
-    }
-
-    String url = this.registry.getValue(Services.MY_GROUP, Services.TWEET_SERVICE, key);
-    this.registry.deleteValue(Services.MY_GROUP, Services.TWEET_SERVICE, key);
-    return url;
-  }
-
-  private void unregisterAllTweetServiceVMs() throws MWCloudException, MWWebServiceException {
-    String[] keys = this.registry.listKeys(Services.MY_GROUP, Services.TWEET_SERVICE);
-    for (String key : keys) {
-      if (!key.startsWith(Services.MULTI_ADDRESS_PREFIX)) {
-        continue;
-      }
-
-      this.registry.deleteValue(Services.MY_GROUP, Services.TWEET_SERVICE, key);
-    }
-  }
-
-  private void getCPUUsage(String[] args) throws MWCloudException, MWWebServiceException {
+  private void getCPUUsage(String[] args) throws MWCloudException {
     if (this.platform == null) {
       throw new IllegalStateException("No platform selected");
     }
@@ -312,9 +276,6 @@ public class MWCloudController {
         if (!loop) break;
       } catch (IllegalStateException | IllegalArgumentException e) {
         System.err.println(e.getMessage());
-      } catch (MWWebServiceException wse) {
-        System.err.println("Web-service error: " + wse.getMessage());
-        wse.printStackTrace();
       } catch (MWCloudException ce) {
         System.err.println("Cloud-platform error: " + ce.getMessage());
         ce.printStackTrace();
@@ -329,7 +290,7 @@ public class MWCloudController {
     }
   }
 
-  private boolean processCommand(String[] args) throws MWCloudException, MWWebServiceException {
+  private boolean processCommand(String[] args) throws MWCloudException {
     switch (args[0]) {
       case "help":
       case "h":
