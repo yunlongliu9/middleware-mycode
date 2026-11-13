@@ -283,6 +283,9 @@ public class MWCloudPlatformAWS implements MWCloudPlatform {
   @Override
   public void purgeVMs() throws MWCloudException {
     for (Instance instance : this.listAllInstances()) {
+      this.terminateInstance(instance.instanceId());
+    }
+    for (Instance instance : this.listAllInstances()) {
       this.terminateInstanceAndWait(instance.instanceId());
     }
   }
