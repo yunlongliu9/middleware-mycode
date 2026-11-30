@@ -1,7 +1,15 @@
 package mw.namenode;
 import java.net.URI;
 import java.util.List;
-
+import java.io.FileOutputStream;
+import java.io.BufferedOutputStream;
+import java.io.DataOutputStream;
+import java.io.FileInputStream;
+import java.io.BufferedInputStream;
+import java.io.RandomAccessFile;
+import java.io.DataInputStream;
+import java.io.IOException;
+import java.io.EOFException;
 import javax.ws.rs.Path;
 import javax.ws.rs.Consumes;
 import javax.ws.rs.DELETE;
@@ -41,6 +49,155 @@ public class MWNameNode {
     //3.1.4
     private static final List<DataNodeAddress> dataNodes = new ArrayList<>();
     private static final AtomicInteger nextNodeIndex = new AtomicInteger(0);
+
+    
+
+    
+    private static void persistLog(String log)  throws IOException{
+        // 追加日志
+        try(FileOutputStream fos = new FileOutputStream("journal", true);
+                DataOutputStream dos = new DataOutputStream(new BufferedOutputStream(fos));){
+            dos.writeUTF(log);
+            // flush()
+            dos.flush();
+            // force(true)
+            fos.getChannel().force(true);
+        }
+            
+    }
+
+    private static void restoreMetadata() throws IOException {
+        // 读取日志
+     //   FileInputStream fis = new FileInputStream("journal");
+//        DataInputStream dis = new DataInputStream(new BufferedInputStream(fis));
+try (RandomAccessFile dis = new RandomAccessFile("journal", "rw")) {
+        // 逐条解析并恢复 fileMetaDataMap
+        while (true) {
+            long offset = dis.getFilePointer();
+            String log;
+
+            try {
+                log = dis.readUTF();
+            } catch (EOFException e) {
+                dis.setLength(offset);
+                dis.getChannel().force(true); //cut off the unfinished log entry
+                break;
+            }
+
+            String[] parts = log.split("\t", -1);
+
+            // switch 恢复元数据
+            switch (parts[0]) {
+                case "ACQUIRE_LEASE":
+                    // 恢复文件和 Lease
+                    /*
+                     * persistLog("ACQUIRE_LEASE\t"
+                     * + dateiname + "\t"
+                     * + replicas + "\t"
+                     * + leaseId + "\t"
+                     * + leaseExpirationTime + "\n");
+                     */
+                    String dateiname = parts[1];
+                    int replicas = Integer.parseInt(parts[2]);
+                    String leaseId = parts[3];
+                    long leaseExpirationTime = Long.parseLong(parts[4]);
+                    MWFileMetaData metaData = fileMetaDataMap.get(dateiname);
+                    if (metaData == null) {
+                        metaData = new MWFileMetaData();
+                        metaData.fileBasicInfo = new FileBasicInfo();
+                        metaData.fileBasicInfo.fileName = dateiname;
+                        metaData.fileBasicInfo.replicas = replicas;
+
+                        fileMetaDataMap.put(dateiname, metaData);
+                    }
+                    metaData.leaseId = leaseId;
+                    metaData.leaseExpirationTime = leaseExpirationTime;
+                    break;
+
+                case "RENEW_LEASE":
+                    // 恢复 Lease 过期时间
+
+                    /*
+                     * persistLog("RENEW_LEASE\t"
+                     * + dateiname + "\t"
+                     * + leaseId + "\t"
+                     * + leaseExpirationTime );
+                     */
+                    String dateinameRenew = parts[1];
+                    String leaseIdRenew = parts[2];
+                    long leaseExpirationTimeRenew = Long.parseLong(parts[3]);
+                    MWFileMetaData metaDataRenew = fileMetaDataMap.get(dateinameRenew);
+                    if (metaDataRenew != null && leaseIdRenew.equals(metaDataRenew.leaseId)) {
+                        metaDataRenew.leaseExpirationTime = leaseExpirationTimeRenew;
+                    }
+                    break;
+
+                case "RELEASE_LEASE":
+                    // 清空 Lease
+                    /*
+                     * persistLog("RELEASE_LEASE\t"
+                     * + dateiname + "\t"
+                     * + leaseId);
+                     */
+                    String dateinameRelease = parts[1];
+                    String leaseIdRelease = parts[2];
+                    MWFileMetaData metaDataRelease = fileMetaDataMap.get(dateinameRelease);
+                    if (metaDataRelease != null && leaseIdRelease.equals(metaDataRelease.leaseId)) {
+                        metaDataRelease.leaseId = null;
+                        metaDataRelease.leaseExpirationTime = 0;
+                    }
+                    break;
+
+                case "COMMIT_METADATA":
+                    // 恢复 Block、locations 和 fileSize
+                    String dateinameCommit = parts[1];
+                    String leaseIdCommit = parts[2];
+                    String blockId = parts[3];
+                    long size = Long.parseLong(parts[4]);
+                    int locationCount = Integer.parseInt(parts[5]);
+                    MWFileMetaData metaDataCommit = fileMetaDataMap.get(dateinameCommit);
+                    if (metaDataCommit != null && leaseIdCommit.equals(metaDataCommit.leaseId)) {
+                        BlockMetaData block = new BlockMetaData();
+                        block.blockId = blockId;
+                        for (int i = 0; i < locationCount; i++) {
+                            String host = parts[6 + i * 2];
+                            int port = Integer.parseInt(parts[7 + i * 2]);
+                            DataNodeAddress node = new DataNodeAddress();
+                            node.host = host;
+                            node.port = port;
+                            block.locations.add(node);
+                        }
+                        metaDataCommit.blocks.add(block);
+                        metaDataCommit.fileBasicInfo.fileSize += size;
+                    }
+                    /*
+                     * new StringBuilder(
+                     * "COMMIT_METADATA\t"
+                     * + dateiname + "\t"
+                     * + leaseId + "\t"
+                     * + block.blockId + "\t"
+                     * + size + "\t"
+                     * + block.locations.size());
+                     * for (DataNodeAddress node : block.locations) {
+                     * log.append("\t").append(node.host)
+                     * .append("\t").append(node.port);
+                     * }
+                     */
+
+                    break;
+
+                case "DELETE_FILE":
+                    /*
+                     * persistLog("DELETE_FILE\t"
+                     * + dateiname);
+                     */
+                    String dateinameDelete = parts[1];
+                    fileMetaDataMap.remove(dateinameDelete);
+                    break;
+            }
+        }   
+    }   
+    }
 
     @POST
     @Path("/{dateiname}/alloc")
@@ -89,7 +246,13 @@ public class MWNameNode {
             dataNodes.add(dataNode);
         }
 
-
+        try{
+            restoreMetadata();
+        } catch (Exception e) {
+            e.printStackTrace();
+            System.err.println("Failed to restore metadata from journal: " + e.getMessage());
+            return ;
+        }
         HttpServer server = GrizzlyHttpServerFactory.createHttpServer(uri, config);
 
     }
@@ -135,9 +298,20 @@ public class MWNameNode {
                     return Response.status(Response.Status.CONFLICT).entity("File is already locked").type(MediaType.TEXT_PLAIN).build();
                 }
 
-                metaData.leaseId = UUID.randomUUID().toString();
+    
+                String leaseId = UUID.randomUUID().toString();
+                long leaseExpirationTime = System.currentTimeMillis() + LEASE_DURATION;
+                try{
+                    persistLog("ACQUIRE_LEASE\t"
+                            + dateiname + "\t"
+                            + replicas + "\t"
+                            + leaseId + "\t"
+                            + leaseExpirationTime + "\n");
+                metaData.leaseId = leaseId;
                 metaData.leaseExpirationTime = System.currentTimeMillis() + LEASE_DURATION;
-                
+                }catch(IOException e){
+                    return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Failed to persist lease information").type(MediaType.TEXT_PLAIN).build();
+                }
                 return Response.ok(metaData.leaseId).build();
             
     }
@@ -173,6 +347,22 @@ public class MWNameNode {
                             .entity("Invalid block or size")
                             .build();
                 }
+                try{ 
+                    StringBuilder log = new StringBuilder(
+                            "COMMIT_METADATA\t"
+                                    + dateiname + "\t"
+                                    + leaseId + "\t"
+                                    + block.blockId + "\t"
+                                    + size + "\t"
+                                    + block.locations.size());
+                    for (DataNodeAddress node : block.locations) {
+                        log.append("\t").append(node.host)
+                                .append("\t").append(node.port);
+                    }
+                    persistLog(log.toString());
+                }catch(IOException e){
+                    return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Failed to persist metadata information").type(MediaType.TEXT_PLAIN).build();
+                }
                 metaData.blocks.add(block);
                 metaData.fileBasicInfo.fileSize += size;
                 return Response.ok("Metadata committed").build();
@@ -185,7 +375,16 @@ public class MWNameNode {
         if (metaData != null) {
             if (leaseId.equals(metaData.leaseId) && System.currentTimeMillis() < metaData.leaseExpirationTime) {
                 long leaseExpirationTime = System.currentTimeMillis() + LEASE_DURATION;
-                metaData.leaseExpirationTime = leaseExpirationTime;
+                
+                try{
+                    persistLog("RENEW_LEASE\t"
+                            + dateiname + "\t"
+                            + leaseId + "\t"
+                            + leaseExpirationTime );
+                        metaData.leaseExpirationTime = leaseExpirationTime;
+                }catch(IOException e){
+                    return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Failed to persist lease renewal information").type(MediaType.TEXT_PLAIN).build();
+                }
                 return Response.ok("Lease renewed").build();
             } else {
                 return Response.status(Response.Status.FORBIDDEN).entity("Invalid lease ID").type(MediaType.TEXT_PLAIN)
@@ -223,6 +422,15 @@ public class MWNameNode {
             MWFileMetaData metaData = fileMetaDataMap.get(dateiname);
             if (metaData != null) {
                 if (leaseId.equals(metaData.leaseId) && System.currentTimeMillis() < metaData.leaseExpirationTime) {
+                    
+                    try{
+                        persistLog("RELEASE_LEASE\t"
+                                + dateiname + "\t"
+                                + leaseId);
+                    }catch(IOException e){
+                        return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Failed to persist lease release information").type(MediaType.TEXT_PLAIN).build();
+                    }
+                    
                     metaData.leaseId = null;
                     metaData.leaseExpirationTime = 0;
                     return Response.ok("Lease released").build();
@@ -253,6 +461,12 @@ public class MWNameNode {
             }
 
             if (metaData.leaseId == null || System.currentTimeMillis() >= metaData.leaseExpirationTime) {
+                try{
+                    persistLog("DELETE_FILE\t"
+                            + dateiname);
+                }catch(IOException e){
+                    return Response.status(Response.Status.INTERNAL_SERVER_ERROR).entity("Failed to persist delete information").type(MediaType.TEXT_PLAIN).build();
+                }
                 fileMetaDataMap.remove(dateiname);
                 return Response.ok("File deleted").build();
             }else{
