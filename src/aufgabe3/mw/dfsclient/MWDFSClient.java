@@ -1,19 +1,42 @@
 package mw.dfsclient;
 
+import java.util.concurrent.atomic.AtomicReference;
+import java.io.FileInputStream;
+import java.nio.file.Path;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.io.FileOutputStream;
+import java.nio.file.Path;
+import mw.namenode.MWFileMetaData;
+import mw.namenode.MWFileMetaData.BlockMetaData;
+import mw.namenode.MWFileMetaData.DataNodeAddress;
+import java.util.List;
+import javax.ws.rs.core.GenericType;
+import mw.namenode.MWFileMetaData.FileBasicInfo;
 import java.io.BufferedReader;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.util.ArrayList;
 import java.util.LinkedList;
 import javax.ws.rs.client.Client;
 import javax.ws.rs.client.ClientBuilder;
 import javax.ws.rs.client.WebTarget;
+import javax.ws.rs.client.Entity;
+import javax.ws.rs.core.Response.Status;
+import javax.ws.rs.core.Response.Status.Family;
+import javax.ws.rs.core.Response;
+import javax.ws.rs.ProcessingException;
+import javax.ws.rs.core.MediaType;
 
 public class MWDFSClient {
   // JAX-RS HTTP Client to reach namenode specified at command line
   private final WebTarget namenode;
+  private final Client client;
 
   public MWDFSClient(String namenode_str) {
-    Client client = ClientBuilder.newClient();
+    this.client = ClientBuilder.newClient();
     namenode = client.target("http://" + namenode_str + "/namenode");
   }
 
@@ -21,13 +44,41 @@ public class MWDFSClient {
   // # LOW-LEVEL PROTOCOL HELPERS #
   // ##############################
 
-  private void uploadBlock(/* Put arguments here */ ) throws MWWebServiceException {
-    // FIXME: Implement
+  private void uploadBlock(String host, int port, String blockId, byte[] data) throws MWWebServiceException {
+    WebTarget dataNodeTarget = client
+        .target("http://" + host + ":" + port)
+        .path("datablock")
+        .path(blockId);
+
+    try(Response response = dataNodeTarget.request()
+        .post(Entity.entity(data, MediaType.APPLICATION_OCTET_STREAM))){
+          if (response.getStatusInfo().getFamily() != Response.Status.Family.SUCCESSFUL) {
+        throw new MWWebServiceException("Failed to upload block " + blockId + " to " + host + ":" + port);
+      }
+    }catch (ProcessingException e) {
+        throw new MWWebServiceException(
+            "Connection failed: " + e.getMessage()
+        );
+    }
   }
 
-  private byte[] downloadBlock(/* Put arguments here */ ) throws MWWebServiceException {
-    // FIXME: Implement
-    return null;
+  private byte[] downloadBlock(String host, int port, String blockId) throws MWWebServiceException {
+    WebTarget dataNodeTarget = client
+        .target("http://" + host + ":" + port)
+        .path("datablock")
+        .path(blockId);
+
+    try(Response response = dataNodeTarget.request().get()){
+      if (response.getStatus() != 200) {
+        throw new MWWebServiceException("Failed to download block " + blockId + " from " + host + ":" + port);
+      }
+      return response.readEntity(byte[].class);
+    }catch (ProcessingException e) {
+        throw new MWWebServiceException(
+            "Connection failed: " + e.getMessage()
+        );
+    }
+    
   }
 
   // ###########################
@@ -35,19 +86,216 @@ public class MWDFSClient {
   // ###########################
 
   private void listFiles() throws MWWebServiceException {
-    // FIXME: Implement
+    try(Response response = namenode.request(MediaType.APPLICATION_JSON).get()){
+      if (response.getStatus() != 200) {
+        throw new MWWebServiceException("Failed to list files");
+      }
+
+      response.readEntity(new GenericType<List<FileBasicInfo>>() {
+      })
+          .forEach(f -> System.out.println(
+              f.fileName + " (" + f.fileSize + " bytes)"));
+    }catch (ProcessingException e) {
+        throw new MWWebServiceException(
+            "Connection failed: " + e.getMessage()
+        );
+    }
   }
 
   private void uploadFile(String path, int replicas) throws MWWebServiceException {
-    // FIXME: Implement
+    String fileName = Path.of(path).getFileName().toString();
+    String leaseID = applyLease(path,replicas);
+
+    AtomicReference<MWWebServiceException> renewError = new AtomicReference<>();
+
+    ScheduledExecutorService scheduler = ScheduledRenewLease(leaseID, fileName, renewError);
+
+    try {
+      readAndUpload(leaseID, path, renewError,replicas);
+
+    } catch (IOException | MWWebServiceException | ProcessingException e) {
+      throw new MWWebServiceException("Upload failed: " + e.getMessage());
+
+    } finally {
+      scheduler.shutdownNow();
+
+      // Release lease
+      try (Response response = namenode.path(fileName)
+          .path("unlock")
+          .queryParam("leaseId", leaseID)
+          .request()
+          .post(null)) {
+
+        if (response.getStatus() != 200) {
+          System.err.println("Failed to release lease");
+        }
+
+      } catch (ProcessingException e) {
+        System.err.println("Unlock failed: " + e.getMessage());
+      }
+    }
   }
 
+  private void readAndUpload(
+      String leaseID,
+      String path,
+      AtomicReference<MWWebServiceException> renewError,
+    int replicas)
+      throws MWWebServiceException, IOException {
+
+    String fileName = Path.of(path).getFileName().toString();
+
+    try (FileInputStream in = new FileInputStream(path)) {
+      byte[] data;
+
+      while ((data = in.readNBytes(1024 * 1024)).length > 0) {
+
+        // 1. Check lease
+        if (renewError.get() != null) {
+          throw renewError.get();
+        }
+
+        // 2. Allocate block
+        BlockMetaData block;
+
+        try (Response response = namenode.path(fileName)
+            .path("alloc")
+            .request()
+            .post(null)) {
+
+          if (response.getStatus() != 200) {
+            throw new MWWebServiceException("Allocation failed");
+          }
+
+          block = response.readEntity(BlockMetaData.class);
+        }
+
+        // 3. Upload block
+        // DataNodeAddress node = block.locations.get(0);
+
+        // uploadBlock(
+        //     node.host,
+        //     node.port,
+        //     block.blockId,
+        //     data);
+        for (DataNodeAddress node : block.locations) {
+          uploadBlock(node.host, node.port, block.blockId, data);
+        }
+
+        // 4. Check lease again
+        if (renewError.get() != null) {
+          throw renewError.get();
+        }
+
+        // 5. Commit metadata
+        try (Response response = namenode.path(fileName)
+            .path("commit")
+            .queryParam("leaseId", leaseID)
+            .queryParam("size", data.length)
+            .request()
+            .post(Entity.entity(block, MediaType.APPLICATION_JSON))) {
+
+          if (response.getStatus() != 200) {
+            throw new MWWebServiceException(
+                "Failed to commit block " + block.blockId);
+          }
+        }
+      }
+    }
+  }
+
+  private String applyLease(String path,int replicas) throws MWWebServiceException{
+    String fileName = Path.of(path).getFileName().toString();
+    try (Response response = namenode
+        .path(fileName)
+        .path("lock")
+        .queryParam("replicas", replicas)
+        .request()
+        .post(null)) {
+
+      if (response.getStatus() != 200) {
+        throw new MWWebServiceException("Failed to acquire lease");
+      }
+
+      return response.readEntity(String.class);
+    }
+  }
+
+  private ScheduledExecutorService ScheduledRenewLease(String leaseID,String fileName,
+      AtomicReference<MWWebServiceException> renewError) throws MWWebServiceException{
+    ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
+        scheduler.scheduleAtFixedRate(() -> {
+          if (renewError.get() != null)
+            return;
+           try (Response response = namenode
+              .path(fileName)
+              .path("lock")
+              .queryParam("leaseId", leaseID)
+              .request()
+              .post(null)) {
+
+            if (response.getStatus() != 200) {
+              renewError.set(new MWWebServiceException(
+                  "Failed to renew lease"));
+            }
+
+          } catch (ProcessingException e) {
+            renewError.set(new MWWebServiceException(
+                "Renew failed: " + e.getMessage()));
+          }
+            // 检查续期是否成功
+        }, 20, 20, TimeUnit.SECONDS);
+      return scheduler;
+  }
+
+  
+
   private void downloadFile(String path) throws MWWebServiceException {
-    // FIXME: Implement
+    try (Response response = namenode.path(path).request().get()) {
+
+      if (response.getStatus() != 200) {
+        throw new MWWebServiceException("File not found");
+      }
+
+      MWFileMetaData metaData = response.readEntity(MWFileMetaData.class);
+
+      try (FileOutputStream out = new FileOutputStream("./" + metaData.fileBasicInfo.fileName)) {
+
+        for (BlockMetaData block : metaData.blocks) {
+          
+          for(int i = 0; i < block.locations.size(); i++){
+            byte[] res = null;
+              DataNodeAddress node = block.locations.get(i);
+              try{
+                res = downloadBlock(node.host, node.port, block.blockId);
+                out.write(res);
+                break;
+              }catch (MWWebServiceException e) {
+                System.err.println("Failed to download block " + block.blockId + " from " + node.host + ":" + node.port);
+                if(i == block.locations.size() - 1){
+                  throw new MWWebServiceException("Failed to download block " + block.blockId + " from all locations");
+                }
+              }
+           }
+          }
+      }
+
+    } catch (IOException | ProcessingException e) {
+      throw new MWWebServiceException(e.getMessage());
+    }
   }
 
   private void removeFile(String path) throws MWWebServiceException {
-    // FIXME: Implement
+    try(Response response = namenode.path(path).request().delete()) {
+      if (response.getStatus() == 200){
+        System.out.println(path + " file deleted!");
+      }else{
+        throw new MWWebServiceException("remove file failed!");
+      }
+    } catch (ProcessingException e) {
+      throw new MWWebServiceException(
+          "Connection failed: " + e.getMessage());
+    }
   }
 
   // #########

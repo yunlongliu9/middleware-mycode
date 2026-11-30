@@ -3,6 +3,9 @@ import java.net.URI;
 import java.util.List;
 
 import javax.ws.rs.Path;
+import javax.ws.rs.Consumes;
+import javax.ws.rs.DELETE;
+import javax.ws.rs.DefaultValue;
 import javax.ws.rs.GET;
 import javax.ws.rs.Produces;
 import java.util.UUID;
@@ -42,29 +45,35 @@ public class MWNameNode {
     @POST
     @Path("/{dateiname}/alloc")
     @Produces(MediaType.APPLICATION_JSON)
-    public Response allocateBlock(@PathParam("dateiname") String dateiname) {
-        MWFileMetaData metaData = fileMetaDataMap.get(dateiname);
-        if (metaData == null) {
-            return Response.status(Response.Status.NOT_FOUND)
-                    .entity("File not found").type(MediaType.TEXT_PLAIN).build();
+    public Response  allocateBlock(@PathParam("dateiname") String dateiname) {
+        synchronized(lock){
+            MWFileMetaData metaData = fileMetaDataMap.get(dateiname);
+            if (metaData == null) {
+                return Response.status(Response.Status.NOT_FOUND)
+                        .entity("File not found").type(MediaType.TEXT_PLAIN).build();
+            }
+            if (dataNodes.isEmpty() ) {
+                return Response.status(Response.Status.SERVICE_UNAVAILABLE)
+                        .entity("No available DataNodes")
+                        .type(MediaType.TEXT_PLAIN)
+                        .build();
+            }
+            if (metaData.fileBasicInfo.replicas > dataNodes.size()) {
+                return Response.status(Response.Status.BAD_REQUEST)
+                        .entity("Requested replicas exceed available DataNodes")
+                        .type(MediaType.TEXT_PLAIN)
+                        .build();
+            }
+            int replicas = metaData.fileBasicInfo.replicas;
+            BlockMetaData newBlock = new BlockMetaData();
+            newBlock.blockId = UUID.randomUUID().toString(); //同一个block,多个位置而已;
+            for(int j = 0; j < replicas; j++) {
+                int index = nextNodeIndex.getAndUpdate(i -> (i + 1) % dataNodes.size());
+                newBlock.locations.add(dataNodes.get(index));
+            }
+            
+            return Response.ok(newBlock).build();
         }
-        if (dataNodes.isEmpty()) {
-            return Response.status(Response.Status.SERVICE_UNAVAILABLE)
-                    .entity("No available DataNodes")
-                    .type(MediaType.TEXT_PLAIN)
-                    .build();
-        }
-        BlockMetaData newBlock = new BlockMetaData();
-        newBlock.blockId = UUID.randomUUID().toString();
-        // newBlock.locations.add(dataNodes.get(nextNodeIndex.get()));
-        //AtomicInteger 的 get() 和 set() 分别是原子操作，但组合起来并不具有原子性。
-        //getAndUpdate() 则会原子地获取旧索引并更新索引，避免多线程竞争
-        // nextNodeIndex.set((nextNodeIndex.get() + 1) % dataNodes.size());
-        int index = nextNodeIndex.getAndUpdate(i -> (i + 1) % dataNodes.size());
-        newBlock.locations.add(dataNodes.get(index));
-        //metaData.blocks.add(newBlock); 明确要求 alloc 不修改文件元数据。这一行应该留到 3.1.5 Commit 中实现。
-        return Response.ok(newBlock).build();
-
     }
     public static void main(String[] args) {
         URI uri = URI.create("http://0.0.0.0:60998/");
@@ -104,11 +113,18 @@ public class MWNameNode {
         }
     }
 
-    private Response acquireLease( String dateiname) { 
+    private Response acquireLease( String dateiname, int replicas) { 
+        
             MWFileMetaData metaData = fileMetaDataMap.get(dateiname);
             if (metaData == null) {
+                if (replicas < 1 || replicas > dataNodes.size()) {
+                    return Response.status(Response.Status.BAD_REQUEST)
+                            .entity("Invalid replication factor").build();
+                }
+               
                 metaData = new MWFileMetaData();
                 metaData.fileBasicInfo = new FileBasicInfo();
+                metaData.fileBasicInfo.replicas = replicas;
                 metaData.fileBasicInfo.fileName = dateiname;
                 metaData.fileBasicInfo.fileSize = 0;
                 fileMetaDataMap.put(dateiname, metaData);
@@ -124,6 +140,43 @@ public class MWNameNode {
                 
                 return Response.ok(metaData.leaseId).build();
             
+    }
+
+
+    @Path ("/{dateiname}/commit")
+    @POST
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.TEXT_PLAIN)
+    public Response commitMetadata(
+        @PathParam("dateiname") String dateiname,
+            @QueryParam("leaseId") String leaseId,
+            @QueryParam("size") long size,
+            BlockMetaData block){
+            synchronized(lock){
+                MWFileMetaData metaData = fileMetaDataMap.get(dateiname);
+                if (metaData == null) {
+                    return Response.status(Response.Status.NOT_FOUND).entity("File not found").type(MediaType.TEXT_PLAIN).build();
+                }
+                if (leaseId == null||!leaseId.equals(metaData.leaseId) || System.currentTimeMillis() >= metaData.leaseExpirationTime) {
+                    return Response.status(Response.Status.FORBIDDEN).entity("Invalid or expired lease ID").type(MediaType.TEXT_PLAIN).build();
+                }
+
+                if (block == null
+                        || block.blockId == null
+                        || block.blockId.isBlank()
+                        || block.locations == null
+                        || block.locations.isEmpty()
+                        || size <= 0
+                        || size > 1024 * 1024) {
+
+                    return Response.status(Response.Status.BAD_REQUEST)
+                            .entity("Invalid block or size")
+                            .build();
+                }
+                metaData.blocks.add(block);
+                metaData.fileBasicInfo.fileSize += size;
+                return Response.ok("Metadata committed").build();
+            }
     }
 
 
@@ -148,10 +201,13 @@ public class MWNameNode {
     @Produces(MediaType.TEXT_PLAIN)
     public Response lockFile(
             @PathParam("dateiname") String dateiname,
-            @QueryParam("leaseId") String leaseId) {
+            @QueryParam("leaseId") String leaseId,
+        @DefaultValue("1")
+@QueryParam("replicas") int replicas) {
+    
         synchronized (lock) {
             if (leaseId == null) {
-                return acquireLease(dateiname);
+                return acquireLease(dateiname,replicas);
             } else {
                 return renewLease(dateiname, leaseId);
             }
@@ -180,6 +236,27 @@ public class MWNameNode {
                 }
             } else {
                 return Response.status(Response.Status.NOT_FOUND).entity("File not found").type(MediaType.TEXT_PLAIN)
+                        .build();
+            }
+        }
+    }
+
+    @Path("/{dateiname}")
+    @DELETE
+    @Produces(MediaType.TEXT_PLAIN)
+    public Response deleteFile(@PathParam("dateiname") String dateiname) {
+        synchronized(lock){
+            MWFileMetaData metaData = fileMetaDataMap.get(dateiname);
+            if (metaData == null){
+                return Response.status(Response.Status.NOT_FOUND).entity("File not found").type(MediaType.TEXT_PLAIN)
+                        .build();
+            }
+
+            if (metaData.leaseId == null || System.currentTimeMillis() >= metaData.leaseExpirationTime) {
+                fileMetaDataMap.remove(dateiname);
+                return Response.ok("File deleted").build();
+            }else{
+                return Response.status(Response.Status.CONFLICT).entity("because of Lease , can not delete").type(MediaType.TEXT_PLAIN)
                         .build();
             }
         }

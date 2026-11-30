@@ -20,12 +20,13 @@ public class MWFileMetaData {
 
     public static class BlockMetaData {
         public String blockId;
-        public List<DataNodeAddress> locations = new ArrayList<>();
-    }
+        public List<DataNodeAddress> locations = new ArrayList<>();//replication : one data but multiple replicas
+    }   
 
     public static class FileBasicInfo {
         public String fileName;
         public long fileSize;
+        public int replicas = 1;
     }
     public FileBasicInfo fileBasicInfo;
     public List<BlockMetaData> blocks = new ArrayList<>();
